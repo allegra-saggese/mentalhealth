@@ -40,18 +40,18 @@ def _load(name):
     return m
 
 
-def closure_and_baseline():
+def closure_and_baseline(buckets):
     """Per county: closure flag, any establishment in the window, number of large plants in 2017."""
     fp = latest_file_glob(os.path.join(db_data, "merged"), "*_panel_fsis.csv")
-    f = pd.read_csv(fp, low_memory=False, usecols=["fips", "year", "n_unique_establishments_fsis", "n_size_bucket_4_fsis", "n_size_bucket_5_fsis"])
+    f = pd.read_csv(fp, low_memory=False, usecols=["fips", "year", "n_unique_establishments_fsis"] + buckets)
     f["fips"] = f["fips"].astype(str).str.zfill(5)
     f = f[f.year.between(*FSIS_WINDOW)]
     U = f.pivot_table(index="fips", columns="year", values="n_unique_establishments_fsis", aggfunc="first").fillna(0)
-    Lg = (f.assign(L=f.n_size_bucket_4_fsis.fillna(0) + f.n_size_bucket_5_fsis.fillna(0)).pivot_table(index="fips", columns="year", values="L", aggfunc="sum").fillna(0) > 0).astype(int)
+    Lg = (f.assign(L=f[buckets].fillna(0).sum(axis=1)).pivot_table(index="fips", columns="year", values="L", aggfunc="sum").fillna(0) > 0).astype(int)
     out = pd.DataFrame(index=U.index)
     out["closure"] = (U.diff(axis=1).iloc[:, 1:] < 0).any(axis=1) | (Lg.diff(axis=1).iloc[:, 1:] < 0).any(axis=1)
     out["any_est"] = (U > 0).any(axis=1)
-    out["large_2017"] = f[f.year == FSIS_WINDOW[0]].assign(L=lambda x: x.n_size_bucket_4_fsis.fillna(0) + x.n_size_bucket_5_fsis.fillna(0)).set_index("fips").L.reindex(U.index).fillna(0)
+    out["large_2017"] = f[f.year == FSIS_WINDOW[0]].assign(L=lambda x: x[buckets].fillna(0).sum(axis=1)).set_index("fips").L.reindex(U.index).fillna(0)
     return out
 
 
@@ -92,11 +92,14 @@ def many_vs_none(df, cb, n_quick):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--activity", choices=["slaughter", "processing"], default="slaughter", help="activity whose size category 4-5 defines a large plant")
     args = ap.parse_args()
     n_boot, n_out = (20, 1) if args.quick else (300, None)
     g, k, l = _load("script4g-spillovers"), _load("script4k-fsis-large-plants"), _load("script4l-fsis-cz-exposure")
+    k.set_activity(args.activity)
+    TAG = f"4m-fsis-clean-{args.activity}"
     df, _designs, _p, _c = load_designs()
-    cb = closure_and_baseline()
+    cb = closure_and_baseline(k.BUCKETS)
     print(f"  closures: {int(cb.closure.sum())} of {len(cb):,} counties in the FSIS panel")
     d = k.build_panel(df)
     cz = g.load_cz()
@@ -129,13 +132,13 @@ def main():
     t["p_holm_7_outcomes"] = np.nan
     for _, gp in t.groupby(["version", "sensitivity", "estimator"]):
         t.loc[gp.index, "p_holm_7_outcomes"] = k.holm(gp.p.values)
-    t.to_csv(out_file(tables_dir, "4m-fsis-clean", f"{TODAY}_overall.csv"), index=False)
-    pd.concat(evs, ignore_index=True).to_csv(out_file(tables_dir, "4m-fsis-clean", f"{TODAY}_event_time.csv"), index=False)
+    t.to_csv(out_file(tables_dir, TAG, f"{TODAY}_overall.csv"), index=False)
+    pd.concat(evs, ignore_index=True).to_csv(out_file(tables_dir, TAG, f"{TODAY}_event_time.csv"), index=False)
     mrows, mev = many_vs_none(df, cb, n_out)
     m = pd.DataFrame(mrows)
     m["p_holm_7_outcomes"] = k.holm(m.p.values)
-    m.to_csv(out_file(tables_dir, "4m-fsis-clean", f"{TODAY}_manyvsnone.csv"), index=False)
-    pd.DataFrame(mev).to_csv(out_file(tables_dir, "4m-fsis-clean", f"{TODAY}_manyvsnone_event.csv"), index=False)
+    m.to_csv(out_file(tables_dir, TAG, f"{TODAY}_manyvsnone.csv"), index=False)
+    pd.DataFrame(mev).to_csv(out_file(tables_dir, TAG, f"{TODAY}_manyvsnone_event.csv"), index=False)
 
 
 if __name__ == "__main__":

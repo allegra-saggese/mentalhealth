@@ -88,11 +88,14 @@ CAFO_CORR_COLS = ["cafo_cattle_small", "cafo_cattle_medium", "cafo_cattle_large"
                   "cafo_hogs_large", "cafo_chickens_small", "cafo_chickens_medium", "cafo_chickens_large",
                   "cafo_total_ops_all_animals", "cafo_total_ops_chickens"]
 MENTAL_CORR_COLS = ["poor_mental_health_days", "frequent_mental_distress_per100k"]
-FSIS_QA_COLS = ["n_unique_establishments_fsis", "n_unique_est_size_combos_fsis",
+# Columns of the 2026-12-03 FSIS rebuild (script0e size-panel): species, type, and size by activity replace the merged size code
+FSIS_QA_COLS = ["n_unique_establishments_fsis",
                 "n_slaughterhouse_present_establishments_fsis", "n_processing_present_establishments_fsis",
                 "n_meat_slaughter_establishments_fsis", "n_poultry_slaughter_establishments_fsis",
-                "n_size_bucket_1_fsis", "n_size_bucket_2_fsis", "n_size_bucket_3_fsis", "n_size_bucket_4_fsis",
-                "n_size_bucket_5_fsis", "n_size_bucket_missing_fsis"]
+                "n_slaughter_cattle_fsis", "n_slaughter_hog_fsis", "n_slaughter_chicken_fsis",
+                "n_slaughter_other_poultry_fsis", "n_slaughter_other_meat_fsis",
+                "n_type_slaughter_only_fsis", "n_type_processing_only_fsis", "n_type_both_fsis", "n_type_other_fsis"] \
+               + [f"n_size_{act}_{i}_fsis" for act in ("slaughter", "processing") for i in (1, 2, 3, 4, 5, "missing")]
 FSIS_RELIABLE_MAX = 1000         # a count above this in a county-year is treated as a data error until checked
 CORR_WINDOWS = {"county_year_2010_2020": (2010, 2020), "county_year_2017_2023": (2017, 2023), "county_year_2017": (2017, 2017)}
 CAFO_SIZES = ("small", "medium", "large")

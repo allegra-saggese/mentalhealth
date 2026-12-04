@@ -13,7 +13,7 @@ This project combines US health, crime, population, and agriculture data into on
 - **R 4.x** only for `R/honestdid.R` (Rambachan–Roth sensitivity analysis): `install.packages("HonestDiD")` (see `r-requirements.txt`).
 - **LaTeX (`pdflatex`)** only for compiling the table and slide fragments written by `script4n`, `script4p` and `script4q`; without it the `.tex` files are still written.
 - Shared helpers: `packages.py` (imports and directory definitions) and `functions.py` (FIPS normalization, CSV fallback readers, USDA NASS API wrappers, `latest_file_glob()`, `normalize_panel_key()`, `log_per10k()`, `load_county_geojson()`).
-- **Credentials are read from the environment only, never from code:** `USDA_NASS_API_KEY` (`script0b`, `qa-scripts/pull_2022_cattle_totals.py`) and `HUD_API_TOKEN` (`script0e` / `fsis-scripts/`). Both are free to request from the agencies.
+- **Credentials are read from the environment only, never from code:** `USDA_NASS_API_KEY` (`script0b`, `qa-scripts/pull_2022_cattle_totals.py`) and `HUD_API_TOKEN` (not needed now: the HUD ZIP-county step reads local crosswalk files). Both are free to request from the agencies.
 - `script0c` (Part 2) downloads SAIPE, BLS LAUS, SAHIE and Census PEP directly (no key); the BLS host `download.bls.gov` must be reachable.
 
 ### Hardcoded paths that must change per user
@@ -38,7 +38,6 @@ mentalhealth/
 ├── functions.py, packages.py  # shared helpers; db_base path lives in packages.py
 ├── estimators.py              # shared estimator code: DiD helpers, Callaway–Sant'Anna, LP-DiD, triangulation estimators, Conley
 ├── requirements.txt, environment.yml, r-requirements.txt   # pinned environment
-├── fsis-scripts/              # FSIS sub-scripts, called by script0e
 ├── qa-scripts/                # one-off diagnostics (not part of the run order)
 ├── code-audit/                # internal documentation: decision logs and model status
 │   └── plans/                 #   dated notes; see "Internal documentation" below
@@ -114,11 +113,10 @@ Each script reads from `Data/raw/` and writes panel-ready CSVs to `Data/clean/`.
 | `script0b-usda-raw.py` | USDA NASS CAFO operations by size — **census years only** (2002, 2007, 2012, 2017, 2022) via API | `*_cafo_ops_by_size_compact.csv` |
 | `script0c-health-controls.py` | County Health Rankings MH survey, CDC deaths of despair (Part 1) and annual, correctly-dated county controls from SAIPE, BLS LAUS, SAHIE and Census PEP (Part 2), which replace 10 CHR controls whose release-year dating misaligned them with the data year (see `code-audit/plans/2026-09-21_CHR-YEAR-MISALIGNMENT.md`). Flags `--skip-download`, `--only health\|controls` | `*_mentalhealthrank_full.csv`, `*_cdc_county_year_deathsofdespair.csv`, `*_annual_controls_county_year.csv`; optional, only when the raw files exist: `*_cdc_behavioral_mortality_county_year.csv` (WONDER exports in `raw/cdc/behavioral_mortality/`, D-68) and `*_acs_farm_occupation_county_year.csv` (ACS C24010 via the Census API, needs `CENSUS_API_KEY`, D-67/D-70) |
 | `script0d-crime-raw.py` | FBI UCR violent crime, collapsed to FIPS-year | `*_crime_fips_level_final.csv` |
-| `script0e-fsis-clean-all.py` | FSIS slaughterhouse pipeline orchestrator (runs `fsis-scripts/` sub-scripts via `subprocess`; requires `HUD_API_TOKEN`) | `*_fsis_county_year_fips_est_size_type_summary_hudbulk_manualzip.csv` |
+| `script0e-fsis-clean-all.py` | FSIS build, one script with sections `extract` (raw FOIA to establishment-year panel), `size-panel` (type, primary activity, species, size by activity; county codes reused from the April 2026 run) and `fills` (manual ZIP, deterministic, manual county label); one county-summary builder | `*_fsis_county_year_fips_est_size_type_summary_filled.csv` |
 | `script0f-generate-panel.py` | **Master panel builder** (the only script that writes the panel) — builds the rural county-year panel from the newest clean file of each source, forward-fills CAFO census data to all years, applies `non_large_metro == 1` filter, derives crude rate columns, CHR count imputation, rate standardization, column cleanup | `Data/merged/*_panel*.csv` (in `Data/merged/`, not `clean/`) |
 
-**`fsis-scripts/` sub-scripts** (run in this order by `script0e`; each fills blanks only and never overwrites an existing `fips_code`):
-`script0e-fsis-slaughterhouses` (sections `extract`: raw FOIA → establishment-year panel, and `size-panel`: size/type interim panel) → `script0i-fsis-hud-fill` (`--strategy bulk`, the default: HUD bulk ZIP-year fill; or `targeted`: per-ZIP lookups, then the year-aware refill) → `0l-fsis-manual-and-deterministic-fill` (one pass, in this order: manual ZIP→FIPS, deterministic completion [ZIP, CT, city+state, establishment history], manual county-label→FIPS; a missing manual template skips its step). It writes the interim and county files once; the earlier three-script chain overwrote one file name three times (D-48).
+**FSIS fills** (section `fills`; each step fills blanks only and never overwrites an existing `fips_code`): manual ZIP to FIPS, deterministic completion (ZIP, Connecticut, city+state, establishment history), manual county-label to FIPS; a missing manual template skips its step. The earlier `script0e-slaughterhouses` / `script0i` / `script0l` files are in `z-archive/fsis-scripts-pre-combine/`.
 
 ### Stage 1 — QA and descriptive work (before analysis; none of these writes the panel)
 

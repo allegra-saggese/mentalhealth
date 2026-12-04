@@ -273,7 +273,8 @@ CAFO_SUMSTAT_COLS = [
     "cafo_chickens_small", "cafo_chickens_medium", "cafo_chickens_large",
     "cafo_total_ops_all_animals", "cafo_total_ops_chickens",
 ]
-FSIS_SUMSTAT_COLS = ["n_unique_establishments_fsis"] + [f"n_size_bucket_{i}_fsis" for i in (1, 2, 3, 4, 5, "missing")]
+FSIS_SUMSTAT_COLS = ["n_unique_establishments_fsis"] + [f"n_size_{act}_{i}_fsis" for act in ("slaughter", "processing")
+                                                         for i in (1, 2, 3, 4, 5, "missing")]
 STATE_FIPS_TO_ABBR = {
     "01": "AL", "02": "AK", "04": "AZ", "05": "AR", "06": "CA", "08": "CO",
     "09": "CT", "10": "DE", "11": "DC", "12": "FL", "13": "GA", "15": "HI",

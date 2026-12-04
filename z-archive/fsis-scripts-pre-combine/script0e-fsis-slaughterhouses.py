@@ -1369,13 +1369,76 @@ def section_size_panel():
         out.loc[is_both & w_min.notna() & (s_lo.isna() | p_lo.isna()), "primary_basis"] = "missing_size"
         out.loc[is_both & ~on_current_scale, "primary_basis"] = "legacy_size_scale"
 
-        out["primary_slaughter"] = pd.Series(pd.NA, index=est.index, dtype="Int64")
-        out.loc[determinable, "primary_slaughter"] = (slaughter_mid[determinable] > processing_mid[determinable]).astype(int)
-        out["primary_processing"] = (1 - out["primary_slaughter"]).astype("Int64")
+        # Midpoint comparison, kept as an interim column (NA where it cannot be computed)
+        out["primary_slaughter_midpoint"] = pd.Series(pd.NA, index=est.index, dtype="Int64")
+        out.loc[determinable, "primary_slaughter_midpoint"] = (slaughter_mid[determinable] > processing_mid[determinable]).astype(int)
         out["primary_ambiguous"] = pd.Series(pd.NA, index=est.index, dtype="Int64")
         out.loc[is_both, "primary_ambiguous"] = 1
         out.loc[determinable & ~ranges_overlap, "primary_ambiguous"] = 0
+
+        # Tie rule (user decision 2026-12-03): when slaughter and processing are about equal (the pound ranges overlap) or cannot be
+        # compared (legacy size scale), the plant counts as primarily slaughter. Plants with no species flag or no size stay missing.
+        tie = is_both & (out["primary_ambiguous"].eq(1) | ~on_current_scale) & w_min.notna()
+        tie &= ~(w_min.notna() & (s_lo.isna() | p_lo.isna()) & on_current_scale)
+        out["primary_slaughter"] = out["primary_slaughter_midpoint"].where(determinable & out["primary_ambiguous"].eq(0))
+        out.loc[tie, "primary_slaughter"] = 1
+        out.loc[tie & ~on_current_scale, "primary_basis"] = "legacy_scale_tie_to_slaughter"
+        out.loc[tie & on_current_scale, "primary_basis"] = "overlap_tie_to_slaughter"
+        out["primary_processing"] = (1 - out["primary_slaughter"]).astype("Int64")
         return out
+
+
+    # State (and territory) FIPS prefixes, to reject a reused county code that disagrees with the plant's state
+    STATE_FIPS_PREFIX = {
+        "AL": "01", "AK": "02", "AZ": "04", "AR": "05", "CA": "06", "CO": "08", "CT": "09", "DE": "10", "DC": "11", "FL": "12",
+        "GA": "13", "HI": "15", "ID": "16", "IL": "17", "IN": "18", "IA": "19", "KS": "20", "KY": "21", "LA": "22", "ME": "23",
+        "MD": "24", "MA": "25", "MI": "26", "MN": "27", "MS": "28", "MO": "29", "MT": "30", "NE": "31", "NV": "32", "NH": "33",
+        "NJ": "34", "NM": "35", "NY": "36", "NC": "37", "ND": "38", "OH": "39", "OK": "40", "OR": "41", "PA": "42", "RI": "44",
+        "SC": "45", "SD": "46", "TN": "47", "TX": "48", "UT": "49", "VT": "50", "VA": "51", "WA": "53", "WV": "54", "WI": "55",
+        "WY": "56", "PR": "72", "GU": "66", "MP": "69", "VI": "78", "AS": "60",
+    }
+
+
+    def _reuse_prior_fips(interim: pd.DataFrame):
+        """Fill blank fips_code from the newest earlier filled run (HUD + manual fills of April 2026), by establishment.
+
+        Rules (decided with the user 2026-12-03): the earlier run must give exactly one county code for the establishment; the code's
+        state prefix must match the plant's state; if the plant's ZIP in this extract differs from its ZIP in the earlier run the
+        row is skipped (the plant may have moved). Existing codes are never overwritten. Returns (filled table, QA table).
+        """
+        prior_dir = os.path.join(db_base, "z-archive", "python-output-old")
+        prior_path = latest_file_by_regex(prior_dir, r"(\d{4}-\d{2}-\d{2})_fsis_establishment_year_fips_size_type_interim_hudbulk_manualzip\.csv$")
+        prior = pd.read_csv(prior_path, dtype=str, low_memory=False)
+        prior = prior[prior["fips_code"].notna()]
+        n_codes = prior.groupby("est_key")["fips_code"].nunique()
+        prior_one = prior[prior["est_key"].isin(n_codes[n_codes == 1].index)].drop_duplicates("est_key").set_index("est_key")
+
+        out = interim.copy()
+        zip_now = out["zip"].astype("string").str.extract(r"(\d{5})")[0]
+        zip_then = out["est_key"].map(prior_one["zip"]).astype("string").str.extract(r"(\d{5})")[0]
+        code = out["est_key"].map(prior_one["fips_code"])
+        state_ok = out["state"].map(STATE_FIPS_PREFIX).eq(code.str[:2])
+        zip_moved = zip_now.notna() & zip_then.notna() & zip_now.ne(zip_then)
+        blank = out["fips_code"].isna()
+
+        reason = pd.Series("filled", index=out.index, dtype="string")
+        reason[~blank] = "already_has_fips"
+        reason[blank & out["est_key"].isin(n_codes[n_codes > 1].index)] = "skip_several_prior_codes"
+        reason[blank & code.isna() & ~out["est_key"].isin(n_codes[n_codes > 1].index)] = "skip_not_in_prior_run"
+        reason[blank & code.notna() & ~state_ok] = "skip_state_mismatch"
+        reason[blank & code.notna() & state_ok & zip_moved] = "skip_zip_changed"
+        take = reason.eq("filled")
+
+        out.loc[take, "fips_code"] = code[take]
+        out["fips_fill_method"] = out["fips_fill_method"].astype("string")
+        out.loc[take, "fips_fill_method"] = "prior_run_by_establishment"
+        out["fips_prior_run_file"] = pd.Series(pd.NA, index=out.index, dtype="string")
+        out.loc[take, "fips_prior_run_file"] = os.path.basename(prior_path)
+
+        qa = reason[blank].groupby(out.loc[blank, "year"]).value_counts().unstack(fill_value=0).reset_index()
+        print(f"Prior-run FIPS reuse from {os.path.basename(prior_path)}: filled {int(take.sum())} of {int(blank.sum())} blank rows")
+        assert out.loc[~blank, "fips_code"].equals(interim.loc[~blank, "fips_code"]), "existing codes were changed"
+        return out, qa
 
 
     def main():
@@ -1447,7 +1510,7 @@ def section_size_panel():
             "est_key", "establishment_id", "establishment_number", "establishment_name", "year",
             "fips_code", "county", "city", "state", "zip",
             "operation_category_year", "type_slaughter_only", "type_processing_only", "type_both", "type_other",
-            "primary_slaughter", "primary_processing", "primary_ambiguous", "primary_basis",
+            "primary_slaughter", "primary_processing", "primary_slaughter_midpoint", "primary_ambiguous", "primary_basis",
             "type_primary_slaughter", "type_primary_processing",
             "slaughterhouse_present_year", "processing_present_year", "meat_slaughter_present_year", "poultry_slaughter_present_year",
             "slaughter_cattle", "slaughter_hog", "slaughter_chicken", "slaughter_other_poultry", "slaughter_other_meat",
@@ -1465,6 +1528,19 @@ def section_size_panel():
         county_summary = build_county_summary(interim)
         final_out = os.path.join(diagnostic_dir, f"{today_str}_fsis_county_year_fips_est_size_type_summary.csv")
         county_summary.to_csv(final_out, index=False)
+
+        # Same tables with blank county codes filled from the April 2026 filled run; the unfilled files above are kept
+        interim_f, reuse_qa = _reuse_prior_fips(interim)
+        interim_f_out = os.path.join(diagnostic_dir, f"{today_str}_fsis_establishment_year_fips_size_type_interim_priorfips.csv")
+        interim_f.to_csv(interim_f_out, index=False)
+        county_f = build_county_summary(interim_f)
+        county_f_out = os.path.join(diagnostic_dir, f"{today_str}_fsis_county_year_fips_est_size_type_summary_priorfips.csv")
+        county_f.to_csv(county_f_out, index=False)
+        reuse_qa.to_csv(os.path.join(qa_dir, f"{today_str}_fsis_prior_fips_reuse_by_year.csv"), index=False)
+        print("Saved:", interim_f_out)
+        print("Saved:", county_f_out)
+        print(reuse_qa.to_string(index=False))
+        print("Establishment-year rows without county code, unfilled vs filled:", int(interim["fips_code"].isna().sum()), int(interim_f["fips_code"].isna().sum()))
 
         # QA table: counts by year for every new classification, printed and saved
         by_year = interim.groupby("year").agg(

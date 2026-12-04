@@ -39,14 +39,14 @@ def _load(name):
     return m
 
 
-def closure_events():
+def closure_events(buckets):
     """County-year closure event: the FSIS establishment count falls over the previous year, or the large-plant indicator goes 1 -> 0 (2018-2023)."""
     fp = latest_file_glob(os.path.join(db_data, "merged"), "*_panel_fsis.csv")
-    f = pd.read_csv(fp, low_memory=False, usecols=["fips", "year", "n_unique_establishments_fsis", "n_size_bucket_4_fsis", "n_size_bucket_5_fsis"])
+    f = pd.read_csv(fp, low_memory=False, usecols=["fips", "year", "n_unique_establishments_fsis"] + buckets)
     f["fips"] = f["fips"].astype(str).str.zfill(5)
     f = f[f.year.between(*FSIS_WINDOW)]
     U = f.pivot_table(index="fips", columns="year", values="n_unique_establishments_fsis", aggfunc="first").fillna(0)
-    Lg = (f.assign(L=f.n_size_bucket_4_fsis.fillna(0) + f.n_size_bucket_5_fsis.fillna(0)).pivot_table(index="fips", columns="year", values="L", aggfunc="sum").fillna(0) > 0).astype(int)
+    Lg = (f.assign(L=f[buckets].fillna(0).sum(axis=1)).pivot_table(index="fips", columns="year", values="L", aggfunc="sum").fillna(0) > 0).astype(int)
     ev = ((U.diff(axis=1) < 0) | (Lg.diff(axis=1) < 0)).iloc[:, 1:].astype(int)
     return ev.stack().rename("close_event").reset_index()          # fips, year, close_event
 
@@ -96,11 +96,14 @@ def main():
     global CLOSE
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--activity", choices=["slaughter", "processing"], default="slaughter", help="activity whose size category 4-5 defines a large plant")
     args = ap.parse_args()
     n_out = 1 if args.quick else None
     g, k, l = _load("script4g-spillovers"), _load("script4k-fsis-large-plants"), _load("script4l-fsis-cz-exposure")
+    k.set_activity(args.activity)
+    TAG = f"4n-fsis-ctrl-{args.activity}"
     df, _designs, _p, _c = load_designs()
-    CLOSE = closure_events()
+    CLOSE = closure_events(k.BUCKETS)
     d = k.build_panel(df).merge(g.load_cz(), on="fips", how="left")
     versions = {"county entry": ("county", k.designs_from(d)["entry"])}
     for name, z in l.zone_designs(d[d.cz.notna()]).items():
@@ -128,10 +131,10 @@ def main():
     t["p_holm_7_outcomes"] = np.nan
     for _, gp in t.dropna(subset=["p"]).groupby(["version", "spec", "estimator"]):
         t.loc[gp.index, "p_holm_7_outcomes"] = k.holm(gp.p.values)
-    t.to_csv(out_file(tables_dir, "4n-fsis-ctrl", f"{TODAY}_overall.csv"), index=False)
+    t.to_csv(out_file(tables_dir, TAG, f"{TODAY}_overall.csv"), index=False)
     if evs:
         e = pd.concat(evs, ignore_index=True)
-        e.to_csv(out_file(tables_dir, "4n-fsis-ctrl", f"{TODAY}_event_time.csv"), index=False)
+        e.to_csv(out_file(tables_dir, TAG, f"{TODAY}_event_time.csv"), index=False)
 
 
 if __name__ == "__main__":

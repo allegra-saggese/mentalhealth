@@ -61,7 +61,7 @@ mentalhealth/                      # code only; data lives on Dropbox (db_base i
 ├── quality_reports/               # plans, specs, session logs (local only, git-ignored)
 ├── templates/                     # decision record, session log, passport, journal profile
 ├── first-stage-testing/, z-archive/   # superseded work, kept, never run
-└── qa-scripts/, fsis-scripts/, test-dfs/
+└── qa-scripts/, test-dfs/
 ```
 
 Naming: scripts `script{stage}{letter}-{description}.py`, no gaps in letters; outputs `Data/output/{tables,figures,maps}/YYYY-MM-DD_{tag}_{descriptor}.{ext}` with tag = script + section (`4a-cohorts`, `1c`), built only through `out_file()` / `out_latest()` in `packages.py` (tag table in README); `latex/` keeps fixed `.tex` names.

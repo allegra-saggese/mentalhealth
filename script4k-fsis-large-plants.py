@@ -3,7 +3,8 @@
 """
 script4k-fsis-large-plants.py -- slaughterhouse (FSIS) large-plant entry and exit event studies (D-63; plan 2026-11-23, step 3).
 
-A county has a large plant in a year when an FSIS establishment there has size code 4 or 5 (n_size_bucket_4/5_fsis > 0). 2017-2023 only.
+A county has a large plant in a year when an FSIS establishment there has size category 4 or 5 in the chosen ACTIVITY (--activity slaughter|processing):
+large slaughter = n_size_slaughter_4/5_fsis > 0, large processing = n_size_processing_4/5_fsis > 0. The two are never mixed. 2017-2023 only (legacy FSIS scale).
     entry  counties with no large plant in 2017; treated from the first year one appears (absorbing)
     exit   counties with a large plant in 2017; treated from the first year without one (absorbing); the estimate is the effect of LOSING a plant
 Each design x outcome: Callaway-Sant'Anna (covariate-adjusted, not-yet-treated comparison, state bootstrap 300 draws) and TWFE on the same
@@ -34,12 +35,24 @@ TODAY = date.today().strftime("%Y-%m-%d")
 CONTROLS = COVARIATE_ORDER[:8]
 XCOLS = [f"x{i + 1}" for i in range(len(CONTROLS))]
 CS_SEED = 20260928
-BUCKETS = ["n_size_bucket_4_fsis", "n_size_bucket_5_fsis"]
+ACTIVITY = "slaughter"
+BUCKETS = ["n_size_slaughter_4_fsis", "n_size_slaughter_5_fsis"]
+TAG = "4k-fsis-large-slaughter"
+
+
+def set_activity(activity):
+    """Choose which activity defines a large plant: size category 4 or 5 of slaughter, or of processing (never combined). 4m and 4n call this too."""
+    global ACTIVITY, BUCKETS, TAG
+    assert activity in ("slaughter", "processing"), activity
+    ACTIVITY = activity
+    BUCKETS = [f"n_size_{activity}_4_fsis", f"n_size_{activity}_5_fsis"]
+    TAG = f"4k-fsis-large-{activity}"
+
 COVID_COHORTS = (2020, 2021)
 
 
 def build_panel(df):
-    """Panel with L = 1 if the county-year has a large FSIS plant (size code 4 or 5), 0 if not (0 also for counties absent from the FSIS panel), NaN outside 2017-2023."""
+    """Panel with L = 1 if the county-year has a large FSIS plant in ACTIVITY (size category 4 or 5), 0 if not (0 also for counties absent from the FSIS panel), NaN outside 2017-2023."""
     fp = latest_file_glob(os.path.join(db_data, "merged"), "*_panel_fsis.csv")
     f = pd.read_csv(fp, low_memory=False, usecols=["fips", "year"] + BUCKETS)
     f["fips"] = f["fips"].astype(str).str.zfill(5)
@@ -101,7 +114,9 @@ def holm(p):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--activity", choices=["slaughter", "processing"], default="slaughter", help="activity whose size category 4-5 defines a large plant")
     args = ap.parse_args()
+    set_activity(args.activity)
     n_boot = 20 if args.quick else 300
     df, _designs, _p, _c = load_designs()
     d = build_panel(df)
@@ -125,8 +140,8 @@ def main():
     t["p_holm_7_outcomes"] = np.nan
     for k, g in t.groupby(["design", "sensitivity", "estimator"]):
         t.loc[g.index, "p_holm_7_outcomes"] = holm(g.p.values)
-    t.to_csv(out_file(tables_dir, "4k-fsis-large", f"{TODAY}_overall.csv"), index=False)
-    pd.concat(evs, ignore_index=True).to_csv(out_file(tables_dir, "4k-fsis-large", f"{TODAY}_event_time.csv"), index=False)
+    t.to_csv(out_file(tables_dir, TAG, f"{TODAY}_overall.csv"), index=False)
+    pd.concat(evs, ignore_index=True).to_csv(out_file(tables_dir, TAG, f"{TODAY}_event_time.csv"), index=False)
     # reversal check (rule fixed in D-63)
     rv = []
     for (sens, okey), g in t[t.estimator == "Callaway-Sant'Anna"].groupby(["sensitivity", "outcome"]):
@@ -135,7 +150,7 @@ def main():
             ok = (bool(np.sign(a.estimate) != np.sign(b.estimate) and abs(b.estimate + a.estimate) <= 1.96 * b.se)
                   if np.isfinite(b.se) else "not assessable (exit standard error missing)")
             rv.append(dict(sensitivity=sens, outcome=okey, entry=a.estimate, entry_se=a.se, exit=b.estimate, exit_se=b.se, reversal_consistent=ok))
-    pd.DataFrame(rv).to_csv(out_file(tables_dir, "4k-fsis-large", f"{TODAY}_reversal.csv"), index=False)
+    pd.DataFrame(rv).to_csv(out_file(tables_dir, TAG, f"{TODAY}_reversal.csv"), index=False)
     pd.set_option("display.width", 220)
     print("\nreversal check:"); print(pd.DataFrame(rv).round(3).to_string(index=False))
 

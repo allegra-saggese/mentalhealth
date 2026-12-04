@@ -30,7 +30,7 @@ MERGE_DESCRIPTORS = {
     "annual_controls_county_year",
     "cdc_county_year_deathsofdespair",
     "crime_fips_level_final",
-    "fsis_county_year_fips_est_size_type_summary_hudbulk_manualzip",
+    "fsis_county_year_fips_est_size_type_summary_filled",
     "mentalhealthrank_full",
     "population_full",
 }
@@ -833,7 +833,7 @@ _drop.update(
 )
 
 # 9. FSIS metadata
-_FSIS_SFX = "_fsis_county_year_fips_est_size_type_summary_hudbulk_manualzip"
+_FSIS_SFX = "_fsis_county_year_fips_est_size_type_summary_filled"
 _drop.update(
     c for c in merged_all.columns
     if c.endswith(_FSIS_SFX) and any(
@@ -891,7 +891,7 @@ def _strip_source_suffixes(name: str) -> str:
     # Fix double-cafo: any_large_cafo_cafo → any_large_cafo
     n = n.replace("_cafo_cafo", "_cafo")
     n = n.replace("_cdc_county_year_deathsofdespair", "_despair")
-    n = n.replace("_fsis_county_year_fips_est_size_type_summary_hudbulk_manualzip", "_fsis")
+    n = n.replace("_fsis_county_year_fips_est_size_type_summary_filled", "_fsis")
     n = n.replace("_crime_fips_level_final", "_crime")
     return n
 

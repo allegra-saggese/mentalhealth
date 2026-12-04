@@ -379,7 +379,7 @@ def section_binned_scatter():
 
     subtypes = [("Meat slaughter", "n_meat_slaughter_establishments_fsis"), ("Poultry slaughter", "n_poultry_slaughter_establishments_fsis"),
                 ("Slaughter only", "n_type_slaughter_only_fsis"), ("Processing only", "n_type_processing_only_fsis"),
-                ("Slaughter and processing", "n_type_both_slaughter_and_processing_fsis")]
+                ("Slaughter and processing", "n_type_both_fsis")]
     focus = [("crude_rate_despair", "Deaths of despair, crude rate\n(per 100,000, CDC)"),
              ("poor_mental_health_days", "Poor mental health days\n(days per month, CHR)")]
     cells = []
@@ -730,7 +730,7 @@ def section_threshold_presence():
 # =============================================================================
 def section_fsis_size_bins():
     mental = "poor_mental_health_days"
-    size_cols = [f"n_size_bucket_{i}_fsis" for i in range(1, 6)]
+    size_cols = [f"n_size_slaughter_{i}_fsis" for i in range(1, 6)]     # slaughter size category 1-5 (processing sizes are separate columns)
     df = panel_fsis()
     d17 = df[df["year"] == 2017].copy()
     d17[mental] = to_numeric_series(d17[mental])
@@ -754,7 +754,7 @@ def section_fsis_size_bins():
     letters(flat)
     save(fig, "fsis_size_bins_vs_poor_mental_health_days_2017",
          f"One dot per rural US county in 2017 with the mental-health outcome observed (n = {len(d17):,} counties); the count of FSIS establishments in each size bin is set to zero when "
-         "missing. Size bins are the FSIS establishment size codes 1-5 (script0h). Source: FSIS panel, CHR.")
+         "missing. Size bins are the FSIS slaughter volume categories 1-5 (animals slaughtered per year; 2017 uses the legacy FSIS scale). Source: FSIS panel, CHR.")
 
 
 # =============================================================================
