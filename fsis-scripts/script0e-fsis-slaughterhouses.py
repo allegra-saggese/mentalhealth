@@ -9,6 +9,12 @@ script0e-fsis-slaughterhouses.py -- FSIS raw files to the establishment-year siz
 Each section's code is the old script's code, moved unchanged (the paths now come from packages.py); the sections run in this order by default.
 Run:     python3 fsis-scripts/script0e-fsis-slaughterhouses.py [--only extract size-panel]
 Called by script0e-fsis-clean-all.py. The FIPS fill steps follow in script0i-fsis-hud-fill.py and script0l-fsis-manual-and-deterministic-fill.py.
+
+Changed 2026-12-03 (plan quality_reports/plans/2026-12-03_fsis-establishment-rebuild.md; decisions in code-audit/plans/):
+  - one reference snapshot per year (the demographic file nearest 1 October), not the maximum over every snapshot;
+  - species groups cattle / hog / chicken / other poultry / other meat;
+  - slaughter and processing signals from explicit columns (the 2024+ files have text columns that the old substring rule read as slaughter);
+  - types slaughter-only / processing-only / both / other, primary activity for plants doing both, size by activity.
 """
 import sys
 
@@ -121,6 +127,45 @@ def section_extract():
         "slaughter": "slaughter",
     }
 
+    # Species groups (user decision 2026-12-03). Old format (2017 to Feb 2024): one column per species. New format (Mar 2024 on):
+    # one column per class. Veal and dairy count as cattle; "other meat" is sheep, goat, lamb, rabbit and every other livestock
+    # column. Deliberately excluded: meat_exemption_custom_slaughter, poultry_exemption_custom_slaughter, slaughter_only_*,
+    # slaughter_or_processing_only (the last two are text columns that the old substring rule read as "slaughter").
+    SPECIES_GROUPS = {
+        "slaughter_cattle": [
+            "beef_slaughter", "beef_cow_slaughter", "steer_slaughter", "heifer_slaughter", "bull_stag_slaughter",
+            "dairy_cow_slaughter", "heavy_calf_slaughter", "bob_veal_slaughter", "formula_fed_veal_slaughter",
+            "non_formula_fed_veal_slaughter",
+        ],
+        "slaughter_hog": [
+            "pork_slaughter", "market_swine_slaughter", "sow_slaughter", "roaster_swine_slaughter",
+            "boar_stag_swine_slaughter", "stag_swine_slaughter", "feral_swine_slaughter",
+        ],
+        "slaughter_chicken": [
+            "chicken_slaughter", "young_chicken_slaughter", "light_fowl_slaughter", "heavy_fowl_slaughter", "capon_slaughter",
+        ],
+        "slaughter_other_poultry": [
+            "turkey_slaughter", "young_turkey_slaughter", "young_breeder_turkey_slaughter", "old_breeder_turkey_slaughter",
+            "fryer_roaster_turkey_slaughter", "duck_slaughter", "goose_slaughter", "pheasant_slaughter", "quail_slaughter",
+            "other_poultry_slaughter", "guinea_slaughter", "ostrich_slaughter", "emu_slaughter", "rhea_slaughter",
+            "squab_slaughter", "other_voluntary_poultry_slaughter",
+        ],
+        "slaughter_other_meat": [
+            "sheep_slaughter", "goat_slaughter", "young_goat_slaughter", "adult_goat_slaughter", "lamb_slaughter",
+            "rabbit_slaughter", "other_meat_slaughter", "deer_reindeer_slaughter", "antelope_slaughter", "elk_slaughter",
+            "bison_slaughter", "buffalo_slaughter", "water_buffalo_slaughter", "cattalo_slaughter", "yak_slaughter",
+            "other_voluntary_livestock_slaughter",
+        ],
+    }
+    SPECIES_FLAG_COLS = list(SPECIES_GROUPS)
+    ALL_SPECIES_COLS = {c for cols in SPECIES_GROUPS.values() for c in cols}
+    NON_SPECIES_SLAUGHTER_COLS = {
+        "slaughter", "meat_slaughter", "poultry_slaughter", "meat_exemption_custom_slaughter", "poultry_exemption_custom_slaughter",
+    }
+
+    # Reference snapshot: the one demographic file per year nearest 1 October (June and September exist only in 2018).
+    REFERENCE_MONTH, REFERENCE_DAY, MAX_GAP_DAYS = 10, 1, 45
+
     COL_MAP = {
         # keys
         "establishmentid": "establishment_id",
@@ -148,6 +193,11 @@ def section_extract():
         "longitude": "longitude",
         "district": "district",
         "circuit": "circuit",
+        # 2017-2019 demographic files use different headers (2020 onward: Activities, Size, District, Circuit)
+        "inspectionactivities": "activities",
+        "establishmentsize": "size_classifier",
+        "districtnumber": "district",
+        "circuitnumber": "circuit",
         # modern names that normalize without underscore
         "establishment_number": "establishment_number",
         "establishment_id": "establishment_id",
@@ -204,17 +254,10 @@ def section_extract():
 
     def _collapse_operation_category(s: pd.Series):
         vals = set(s.dropna().astype("string").tolist())
-        if not vals:
-            return "neither_signal"
-        if "both_slaughter_and_processing" in vals:
-            return "both_slaughter_and_processing"
-        if "slaughter_only" in vals:
-            return "slaughter_only"
-        if "processing_only" in vals:
-            return "processing_only"
-        if "other_or_unclear" in vals:
-            return "other_or_unclear"
-        return "neither_signal"
+        for cat in ("both_slaughter_and_processing", "slaughter_only", "processing_only"):
+            if cat in vals:
+                return cat
+        return "other"
 
 
     def _is_positive(v) -> bool:
@@ -300,6 +343,53 @@ def section_extract():
             return y, None, pd.NaT
 
         return None, None, pd.NaT
+
+
+    def _month_from_name(name: str) -> Optional[int]:
+        """Month named in a file name; letters on either side disqualify a match, underscores do not (October_2017)."""
+        for key in sorted(MONTH_MAP, key=len, reverse=True):
+            if re.search(rf"(?<![a-z]){key}(?![a-z])", name):
+                return MONTH_MAP[key]
+        return None
+
+
+    def _reference_date(path: str, year, snapshot_date) -> pd.Timestamp:
+        """Snapshot date for choosing the reference file; month-only file names are dated the 15th."""
+        if pd.notna(snapshot_date):
+            return pd.Timestamp(snapshot_date)
+        if year is None:
+            return pd.NaT
+        m = _month_from_name(os.path.basename(path).lower())
+        return pd.Timestamp(int(year), m, 15) if m else pd.NaT
+
+
+    def _select_reference_files(demo: pd.DataFrame) -> pd.DataFrame:
+        """One demographic file per year: smallest distance to 1 October, within MAX_GAP_DAYS; later date breaks ties."""
+        d = demo.dropna(subset=["year", "ref_date"]).copy()
+        d["year"] = d["year"].astype(int)
+        d["target_date"] = pd.to_datetime(d["year"].astype(str) + f"-{REFERENCE_MONTH:02d}-{REFERENCE_DAY:02d}")
+        d["gap_days"] = (d["ref_date"] - d["target_date"]).abs().dt.days
+        d = d.loc[d["gap_days"] <= MAX_GAP_DAYS]
+        d = d.sort_values(["year", "gap_days", "ref_date", "path"], ascending=[True, True, False, True])
+        return d.drop_duplicates("year", keep="first").sort_values("year")
+
+
+    def _inject_mpi_activities(df: pd.DataFrame, ref_date: pd.Timestamp, mpi_frames: list) -> pd.DataFrame:
+        """New-format demographic files (Mar 2024 on) have no Activities column: read it from the MPI directory of the same month."""
+        df = df.copy()
+        cands = [f for f in mpi_frames if f["year"] == ref_date.year]
+        if not cands:
+            df["activities_source"] = pd.NA
+            return df
+        pick = min(cands, key=lambda f: (abs(f["month"] - ref_date.month), f["path"]))
+        m = pick["frame"]
+        id_map = m.dropna(subset=["establishment_id"]).drop_duplicates("establishment_id").set_index("establishment_id")["activities"]
+        num_map = m.dropna(subset=["establishment_number"]).drop_duplicates("establishment_number").set_index("establishment_number")["activities"]
+        act = df["establishment_id"].map(id_map)
+        act = act.fillna(df["establishment_number"].map(num_map))
+        df["activities"] = act
+        df["activities_source"] = "mpi_directory:" + os.path.basename(pick["path"])
+        return df
 
 
     def _detect_header_row(path: str, family: str, sheet_name: str) -> int:
@@ -428,110 +518,71 @@ def section_extract():
         return "other"
 
 
+    def _any_positive(df: pd.DataFrame, cols: List[str]) -> pd.Series:
+        cols = [c for c in cols if c in df.columns]
+        if not cols:
+            return pd.Series(False, index=df.index)
+        return df[cols].apply(lambda col: col.map(_is_positive)).any(axis=1)
+
+
+    def _check_species_columns(df: pd.DataFrame, path: str) -> dict:
+        """Every *_slaughter column must be a mapped species column or a known aggregate/exemption column; otherwise stop."""
+        unassigned = [c for c in df.columns if c.endswith("_slaughter") and c not in ALL_SPECIES_COLS and c not in NON_SPECIES_SLAUGHTER_COLS]
+        if unassigned:
+            raise RuntimeError(f"Unassigned slaughter columns in {path}: {unassigned}")
+        out = {"file": os.path.basename(path), "n_rows": len(df)}
+        if "meat_slaughter" in df.columns and "poultry_slaughter" in df.columns:
+            meat_species = _any_positive(df, SPECIES_GROUPS["slaughter_cattle"] + SPECIES_GROUPS["slaughter_hog"] + SPECIES_GROUPS["slaughter_other_meat"])
+            poultry_species = _any_positive(df, SPECIES_GROUPS["slaughter_chicken"] + SPECIES_GROUPS["slaughter_other_poultry"])
+            out["meat_union_vs_raw_mismatch"] = int((meat_species != _any_positive(df, ["meat_slaughter"])).sum())
+            out["poultry_union_vs_raw_mismatch"] = int((poultry_species != _any_positive(df, ["poultry_slaughter"])).sum())
+        return out
+
+
     def _build_slaughter_flags(df: pd.DataFrame) -> pd.DataFrame:
+        """Row-level activity flags for one snapshot file (rules: plan 2026-12-03, Steps 1 and 2).
+
+        slaughter  = any species flag, or the aggregate `slaughter` column (new format), or a slaughter volume category,
+                     or an Activities text that mentions slaughter (keeps plants that hold a slaughter grant but recorded no animals).
+        processing = any product flag (old format) or the `processing` column (new format); for plants that do not slaughter
+                     also a processing volume category or an Activities text mentioning processing. For slaughter plants the
+                     old-format processing volume and the Activities word "processing" are filled almost universally and are
+                     not used (they hid ~150 slaughter-only plants a year).
+        """
         df = df.copy()
-        slaughter_cols = [c for c in df.columns if "slaughter" in c and "volume_category" not in c]
-        keep_slaughter_cols = [c for c in slaughter_cols if c in SLAUGHTER_COL_MAP.values()]
-        keep_slaughter_cols += [c for c in slaughter_cols if c.startswith("slaughter_")]
-        keep_slaughter_cols = sorted(set(keep_slaughter_cols))
+        activities = df["activities"].astype("string") if "activities" in df.columns else pd.Series(pd.NA, index=df.index, dtype="string")
 
-        if keep_slaughter_cols:
-            flag_df = df[keep_slaughter_cols].apply(lambda col: col.map(_is_positive))
-            any_slaughter_col = flag_df.any(axis=1)
-        else:
-            any_slaughter_col = pd.Series(False, index=df.index)
+        species = {name: _any_positive(df, cols) for name, cols in SPECIES_GROUPS.items()}
+        species_any = pd.concat(list(species.values()), axis=1).any(axis=1)
+        meat_species = species["slaughter_cattle"] | species["slaughter_hog"] | species["slaughter_other_meat"]
+        poultry_species = species["slaughter_chicken"] | species["slaughter_other_poultry"]
 
-        activities_col = df["activities"] if "activities" in df.columns else pd.Series(pd.NA, index=df.index)
-        activity_slaughter = activities_col.astype("string").str.contains("slaughter", case=False, na=False)
-
-        vol_col = (
-            df["slaughter_volume_category"]
-            if "slaughter_volume_category" in df.columns
-            else pd.Series(pd.NA, index=df.index)
+        slaughter_signal = (
+            species_any
+            | _any_positive(df, ["slaughter", "slaughter_volume_category"])
+            | activities.str.contains("slaughter", case=False, na=False)
         )
-        vol_slaughter = vol_col.map(_is_positive)
-
-        processing_cols = [c for c in df.columns if "processing" in c and c != "processing_volume_category"]
-        if processing_cols:
-            processing_flag_from_cols = df[processing_cols].apply(lambda col: col.map(_is_positive)).any(axis=1)
-        else:
-            processing_flag_from_cols = pd.Series(False, index=df.index)
-
-        activity_processing = activities_col.astype("string").str.contains(r"\bprocess", case=False, na=False)
-        vol_processing_col = (
-            df["processing_volume_category"]
-            if "processing_volume_category" in df.columns
-            else pd.Series(pd.NA, index=df.index)
+        product_cols = [c for c in df.columns if c.replace("_", "").endswith("products")]
+        processing_signal = (
+            _any_positive(df, product_cols + ["processing"])
+            | (
+                ~slaughter_signal
+                & (_any_positive(df, ["processing_volume_category"]) | activities.str.contains(r"\bprocess", case=False, na=False))
+            )
         )
-        vol_processing = vol_processing_col.map(_is_positive)
-
-        meat_terms = [
-            "meat_slaughter",
-            "beef_slaughter",
-            "pork_slaughter",
-            "sheep_slaughter",
-            "goat_slaughter",
-            "lamb_slaughter",
-            "rabbit_slaughter",
-            "other_meat_slaughter",
-        ]
-        poultry_terms = [
-            "poultry_slaughter",
-            "chicken_slaughter",
-            "turkey_slaughter",
-            "duck_slaughter",
-            "goose_slaughter",
-            "pheasant_slaughter",
-            "quail_slaughter",
-            "other_poultry_slaughter",
-        ]
-
-        meat_cols = [c for c in keep_slaughter_cols if c in meat_terms]
-        poultry_cols = [c for c in keep_slaughter_cols if c in poultry_terms]
-
-        meat_flag = (
-            df[meat_cols].apply(lambda col: col.map(_is_positive)).any(axis=1)
-            if meat_cols
-            else pd.Series(False, index=df.index)
-        )
-        poultry_flag = (
-            df[poultry_cols].apply(lambda col: col.map(_is_positive)).any(axis=1)
-            if poultry_cols
-            else pd.Series(False, index=df.index)
-        )
-
-        meat_from_activity = activities_col.astype("string").str.contains("meat slaughter", case=False, na=False)
-        poultry_from_activity = activities_col.astype("string").str.contains(
-            "poultry slaughter", case=False, na=False
-        )
-
-        slaughter_signal = any_slaughter_col | activity_slaughter | vol_slaughter
-        processing_signal = processing_flag_from_cols | activity_processing | vol_processing
+        meat_flag = meat_species | _any_positive(df, ["meat_slaughter"]) | activities.str.contains("meat slaughter", case=False, na=False)
+        poultry_flag = poultry_species | _any_positive(df, ["poultry_slaughter"]) | activities.str.contains("poultry slaughter", case=False, na=False)
 
         df["is_slaughterhouse_row"] = slaughter_signal.astype("Int64")
         df["is_processing_row"] = processing_signal.astype("Int64")
-        df["is_meat_slaughter_row"] = (meat_flag | meat_from_activity).astype("Int64")
-        df["is_poultry_slaughter_row"] = (poultry_flag | poultry_from_activity).astype("Int64")
-
-        has_indicator_values = pd.Series(False, index=df.index)
-        indicator_cols = list(set(keep_slaughter_cols + processing_cols))
-        if indicator_cols:
-            has_indicator_values = df[indicator_cols].notna().any(axis=1)
-
-        has_context = activities_col.notna() | vol_col.notna() | vol_processing_col.notna() | has_indicator_values
-
-        category = np.where(
-            slaughter_signal & processing_signal,
-            "both_slaughter_and_processing",
-            np.where(
-                slaughter_signal & (~processing_signal),
-                "slaughter_only",
-                np.where(
-                    (~slaughter_signal) & processing_signal,
-                    "processing_only",
-                    np.where(has_context, "other_or_unclear", "neither_signal"),
-                ),
-            ),
+        df["is_meat_slaughter_row"] = meat_flag.astype("Int64")
+        df["is_poultry_slaughter_row"] = poultry_flag.astype("Int64")
+        for name, flag in species.items():
+            df[name] = flag.astype("Int64")
+        category = np.select(
+            [slaughter_signal & processing_signal, slaughter_signal, processing_signal],
+            ["both_slaughter_and_processing", "slaughter_only", "processing_only"],
+            default="other",
         )
         df["operation_category_row"] = pd.Series(category, index=df.index, dtype="string")
         return df
@@ -805,28 +856,57 @@ def section_extract():
         inventory_rows = []
         demo_rows = []
         geo_rows = []
+        species_check_rows = []
+        mpi_frames = []
 
+        # Reference snapshot per year, chosen from the file names alone (the 2026-12-03 rule replaces the maximum over every snapshot).
+        file_info = []
         for p in files:
-            family = _family_from_path(p)
-            year, month, snapshot_date = _infer_time(p)
-            df_raw, meta = _read_tabular(p, family=family)
+            fam = _family_from_path(p)
+            yr, mo, snap = _infer_time(p)
+            file_info.append({"path": p, "family": fam, "year": yr, "month": mo, "snapshot_date": snap,
+                              "ref_date": _reference_date(p, yr, snap)})
+        info = pd.DataFrame(file_info)
+        info["ref_date"] = pd.to_datetime(info["ref_date"])
+        reference = _select_reference_files(info.loc[info["family"] == "demographic"])
+        ref_paths = set(reference["path"])
+        ref_out = os.path.join(qa_dir, f"{today_str}_fsis_reference_snapshots.csv")
+        reference[["year", "path", "ref_date", "target_date", "gap_days"]].to_csv(ref_out, index=False)
+        print("Reference snapshots (one demographic file per year, nearest 1 October):")
+        print(reference[["year", "ref_date", "gap_days"]].assign(file=reference["path"].map(os.path.basename)).to_string(index=False))
+
+        # MPI and other files first (geography, and the Activities text for new-format years), then the reference demographic files.
+        ordered = [r for r in file_info if r["family"] != "demographic"] + [r for r in file_info if r["family"] == "demographic"]
+
+        for rec in ordered:
+            p = rec["path"]
+            family = rec["family"]
+            year, month, snapshot_date = rec["year"], rec["month"], rec["snapshot_date"]
 
             inv = {
                 "file_path": p,
                 "file_name": os.path.basename(p),
                 "family": family,
-                "file_ext": meta["file_ext"],
+                "file_ext": os.path.splitext(p)[1].lower(),
                 "year_inferred": year if year is not None else pd.NA,
                 "month_inferred": month if month is not None else pd.NA,
                 "snapshot_date_inferred": snapshot_date,
-                "header_row_used": meta["header_row_used"],
-                "sheet_name_used": meta["sheet_name_used"],
-                "n_rows_read": meta["n_rows_read"],
-                "n_cols_read": meta["n_cols_read"],
+                "header_row_used": pd.NA,
+                "sheet_name_used": pd.NA,
+                "n_rows_read": pd.NA,
+                "n_cols_read": pd.NA,
                 "key_style": pd.NA,
-                "read_status": meta["read_status"],
-                "error_msg": meta["error_msg"],
+                "read_status": "ok",
+                "error_msg": "",
             }
+            if family == "demographic" and p not in ref_paths:
+                inv["read_status"] = "skipped_not_reference_snapshot"
+                inventory_rows.append(inv)
+                continue
+
+            df_raw, meta = _read_tabular(p, family=family)
+            for k in ("header_row_used", "sheet_name_used", "n_rows_read", "n_cols_read", "read_status", "error_msg"):
+                inv[k] = meta[k]
 
             if df_raw is None:
                 inventory_rows.append(inv)
@@ -850,24 +930,41 @@ def section_extract():
             if not geo.empty:
                 geo_rows.append(geo)
 
-            # Demographic rows for slaughterhouse build
+            if family == "mpi" and "activities" in df.columns and pd.notna(rec["ref_date"]):
+                mpi_frames.append({
+                    "path": p,
+                    "year": int(rec["ref_date"].year),
+                    "month": int(rec["ref_date"].month),
+                    "frame": df[["establishment_id", "establishment_number", "activities"]].copy(),
+                })
+
+            # Demographic rows for slaughterhouse build (reference snapshot files only)
             if family != "demographic":
                 continue
             if year is None:
                 continue
+
+            species_check_rows.append(_check_species_columns(df, p))
+            if "activities" in df.columns:
+                df["activities_source"] = "demographic_file"
+            else:
+                df = _inject_mpi_activities(df, rec["ref_date"], mpi_frames)
+                share = float(df["activities"].notna().mean())
+                print(f"  {os.path.basename(p)}: Activities from MPI directory for {int(share * 100)}% of rows")
+                species_check_rows[-1]["activities_filled_share"] = round(share, 4)
 
             d = _build_slaughter_flags(df)
             d["year"] = int(year)
             d["snapshot_date"] = snapshot_date
             d["source_file"] = p
 
-            for c in BASE_KEEP_COLS + list(SLAUGHTER_COL_MAP.values()):
+            for c in BASE_KEEP_COLS + list(SLAUGHTER_COL_MAP.values()) + ["activities_source"]:
                 if c not in d.columns:
                     d[c] = pd.NA
 
             keep = (
                 BASE_KEEP_COLS
-                + ["year", "snapshot_date", "source_file"]
+                + ["activities_source", "year", "snapshot_date", "source_file"]
                 + [
                     "is_slaughterhouse_row",
                     "is_processing_row",
@@ -875,10 +972,18 @@ def section_extract():
                     "is_poultry_slaughter_row",
                     "operation_category_row",
                 ]
+                + SPECIES_FLAG_COLS
             )
             d = d[keep].copy()
             d = d.loc[d["establishment_id"].notna() | d["establishment_number"].notna()].copy()
             demo_rows.append(d)
+
+        if species_check_rows:
+            sc = pd.DataFrame(species_check_rows)
+            sc_out = os.path.join(qa_dir, f"{today_str}_fsis_species_column_check.csv")
+            sc.to_csv(sc_out, index=False)
+            print("Saved QA:", sc_out)
+            print(sc.to_string(index=False))
 
         # Save required inventory immediately
         inventory_df = pd.DataFrame(inventory_rows)
@@ -912,6 +1017,13 @@ def section_extract():
                 meat_slaughter_present_year=("is_meat_slaughter_row", "max"),
                 poultry_slaughter_present_year=("is_poultry_slaughter_row", "max"),
                 operation_category_year=("operation_category_row", _collapse_operation_category),
+                slaughter_cattle=("slaughter_cattle", "max"),
+                slaughter_hog=("slaughter_hog", "max"),
+                slaughter_chicken=("slaughter_chicken", "max"),
+                slaughter_other_poultry=("slaughter_other_poultry", "max"),
+                slaughter_other_meat=("slaughter_other_meat", "max"),
+                activities_text=("activities", _mode_non_null),
+                activities_source=("activities_source", _first_non_null),
                 size_classifier_mode=("size_classifier", _mode_non_null),
                 processing_volume_category_mode=("processing_volume_category", _mode_non_null),
                 slaughter_volume_category_mode=("slaughter_volume_category", _mode_non_null),
@@ -927,7 +1039,7 @@ def section_extract():
             "processing_present_year",
             "meat_slaughter_present_year",
             "poultry_slaughter_present_year",
-        ]:
+        ] + SPECIES_FLAG_COLS:
             est_year[c] = pd.to_numeric(est_year[c], errors="coerce").fillna(0).astype("Int64")
 
         # Geography build from all readable sources
@@ -1114,7 +1226,7 @@ def section_extract():
                     "n_est_year_processing_present",
                     "n_est_year_both_ops",
                     "n_est_year_processing_only",
-                    "n_est_year_other_or_unclear",
+                    "n_est_year_other",
                     "n_est_year_same_year_geo",
                     "n_est_year_prior_fallback_geo",
                     "n_est_year_undated_geo",
@@ -1134,7 +1246,7 @@ def section_extract():
                     int((est_year["processing_present_year"] == 1).sum()),
                     int((est_year["operation_category_year"].astype("string") == "both_slaughter_and_processing").sum()),
                     int((est_year["operation_category_year"].astype("string") == "processing_only").sum()),
-                    int((est_year["operation_category_year"].astype("string") == "other_or_unclear").sum()),
+                    int((est_year["operation_category_year"].astype("string") == "other").sum()),
                     int(same_year_geo),
                     int(fallback_geo),
                     int(undated_geo),
@@ -1157,22 +1269,21 @@ def section_extract():
 
 
 def section_size_panel():
-    """Establishment-year size/type interim panel.
+    """Establishment-year type, primary-activity and size-by-activity panel, and the county-year summary.
 
-    Old script fsis-scripts/script0h-fsis-establishment-size-panel.py (docstring below), code moved unchanged.
-
-    Build FSIS establishment-year size/type interim panel and county-year summary.
+    Rewritten 2026-12-03 (plan quality_reports/plans/2026-12-03_fsis-establishment-rebuild.md, Steps 2 and 3).
+    The old merged size code (slaughter category, else processing category, else a text size) is retired: slaughter size is head
+    per year and processing size is pounds per month, so each gets its own field and only exists for plants doing that activity.
 
     Input:
-    - Data/clean/2026-03-07_fsis_establishment_year_all.csv
+    - latest Data/clean/diagnostic/YYYY-MM-DD_fsis_establishment_year_all.csv (section extract)
 
-    Outputs (Data/clean):
+    Outputs (Data/clean/diagnostic):
     - YYYY-MM-DD_fsis_establishment_year_fips_size_type_interim.csv
     - YYYY-MM-DD_fsis_county_year_fips_est_size_type_summary.csv
     """
 
     import os
-    import re
     from datetime import date
 
     import numpy as np
@@ -1182,15 +1293,36 @@ def section_size_panel():
 
     from packages import db_base            # the same folder as before, now defined once in packages.py
     db_data   = os.path.join(db_base, "Data")
-    clean_dir = os.path.join(db_data, "clean")
     diagnostic_dir = os.path.join(db_data, "clean", "diagnostic")
     qa_dir    = os.path.join(db_data, "FOIA-USDA-request", "qa-fsis")
 
-    os.makedirs(clean_dir, exist_ok=True)
     os.makedirs(diagnostic_dir, exist_ok=True)
     os.makedirs(qa_dir,    exist_ok=True)
 
     today_str = date.today().strftime("%Y-%m-%d")
+
+    # Product pounds per head, 2025, used only to compare slaughter with processing for plants that do both.
+    # Livestock: USDA NASS Livestock Slaughter 2025 Summary (April 2026), federally inspected average dressed weight:
+    #   cattle 878, hogs 215, sheep and lambs 61 (read from the report text by a subagent; recheck before citing).
+    # Poultry: USDA NASS Poultry Slaughter 2025 Annual Summary (February 2026), chilled and frozen ready-to-cook pounds
+    #   over head slaughtered: chickens 48,515,309 / 9,685,410 (thousands); turkeys, ducks and other 4,971,807 / 215,401
+    #   (the report gives no head count for the "other" poultry pounds, which are included).
+    LB_PER_HEAD = {
+        "slaughter_cattle": 878.0,
+        "slaughter_hog": 215.0,
+        "slaughter_other_meat": 61.0,
+        "slaughter_chicken": 48515309 / 9685410,
+        "slaughter_other_poultry": (4844167 + 125743 + 1897) / (190973 + 24428),
+    }
+    # FSIS volume categories (MPI supplement documentation). Open-ended bins are closed at one decade.
+    SLAUGHTER_HEAD_BINS = {1: (1e2, 1e3), 2: (1e3, 1e4), 3: (1e4, 1e5), 4: (1e5, 1e7), 5: (1e7, 1e8)}        # head per 360 days
+    PROCESSING_LB_MONTH_BINS = {1: (1e3, 1e4), 2: (1e4, 1e5), 3: (1e5, 1e6), 4: (1e6, 1e7), 5: (1e7, 1e8)}  # pounds per month
+    SIZE_GROUP = {1: "small", 2: "small", 3: "medium", 4: "large", 5: "large"}
+    TYPE_CATEGORIES = ["both_slaughter_and_processing", "slaughter_only", "processing_only", "other"]
+    # FSIS re-based both volume categories between the 4 March 2024 file (30 columns) and the 11 March 2024 file (253 columns):
+    # the same plants move up about one processing category and down about one slaughter category. The documentation we hold
+    # (2026) gives the bin edges of the current scale only, so the pounds comparison below is valid for reference years 2024 on.
+    CURRENT_SIZE_SCALE_FROM_YEAR = 2024
 
 
     def _latest_est_year_all_path() -> str:
@@ -1200,13 +1332,50 @@ def section_size_panel():
         )
 
 
-    def _norm_text(s: pd.Series) -> pd.Series:
-        out = s.astype("string").str.lower()
-        out = out.str.replace(r"[^a-z]+", "", regex=True)
-        return out
-
-
     _first_non_null = first_non_null
+
+
+    def _size_category(series: pd.Series, present: pd.Series) -> pd.Series:
+        """Volume category 1-5, set only where the plant does the activity."""
+        cat = pd.to_numeric(series, errors="coerce")
+        cat = cat.where(cat.isin([1, 2, 3, 4, 5]) & present.eq(1))
+        return cat.astype("Int64")
+
+
+    def _primary_activity(est: pd.DataFrame) -> pd.DataFrame:
+        """Which activity is larger for plants that do both (pounds of product per year; flag when the bins cannot tell)."""
+        is_both = est["type_both"].eq(1)
+        weights = pd.DataFrame(
+            {c: np.where(est[c].fillna(0).astype(int) == 1, w, np.nan) for c, w in LB_PER_HEAD.items()}, index=est.index
+        )
+        w_min, w_max = weights.min(axis=1), weights.max(axis=1)           # NaN when no species flag is set
+
+        s_cat = est["size_slaughter_cat"].astype("float")
+        p_cat = est["size_processing_cat"].astype("float")
+        s_lo, s_hi = s_cat.map({k: v[0] for k, v in SLAUGHTER_HEAD_BINS.items()}), s_cat.map({k: v[1] for k, v in SLAUGHTER_HEAD_BINS.items()})
+        p_lo = p_cat.map({k: v[0] for k, v in PROCESSING_LB_MONTH_BINS.items()}) * 12
+        p_hi = p_cat.map({k: v[1] for k, v in PROCESSING_LB_MONTH_BINS.items()}) * 12
+
+        on_current_scale = est["size_scale"].eq("current")
+        determinable = is_both & on_current_scale & w_min.notna() & s_lo.notna() & p_lo.notna()
+        slaughter_mid = np.sqrt(s_lo * s_hi) * np.sqrt(w_min * w_max)      # geometric midpoints
+        processing_mid = np.sqrt(p_lo * p_hi)
+        ranges_overlap = ~((s_lo * w_min > p_hi) | (s_hi * w_max < p_lo))
+
+        out = pd.DataFrame(index=est.index)
+        out["primary_basis"] = pd.Series(pd.NA, index=est.index, dtype="string")
+        out.loc[is_both, "primary_basis"] = "ok"
+        out.loc[is_both & w_min.isna(), "primary_basis"] = "no_species_flag"
+        out.loc[is_both & w_min.notna() & (s_lo.isna() | p_lo.isna()), "primary_basis"] = "missing_size"
+        out.loc[is_both & ~on_current_scale, "primary_basis"] = "legacy_size_scale"
+
+        out["primary_slaughter"] = pd.Series(pd.NA, index=est.index, dtype="Int64")
+        out.loc[determinable, "primary_slaughter"] = (slaughter_mid[determinable] > processing_mid[determinable]).astype(int)
+        out["primary_processing"] = (1 - out["primary_slaughter"]).astype("Int64")
+        out["primary_ambiguous"] = pd.Series(pd.NA, index=est.index, dtype="Int64")
+        out.loc[is_both, "primary_ambiguous"] = 1
+        out.loc[determinable & ~ranges_overlap, "primary_ambiguous"] = 0
+        return out
 
 
     def main():
@@ -1217,18 +1386,8 @@ def section_size_panel():
         if "est_key" not in df.columns or "year" not in df.columns:
             raise KeyError("Source file must contain est_key and year columns.")
 
-        # Normalize key fields
-        for c in [
-            "est_key",
-            "establishment_id",
-            "establishment_number",
-            "establishment_name",
-            "fips_code",
-            "county",
-            "state",
-            "operation_category_year",
-            "size_classifier_mode",
-        ]:
+        for c in ["est_key", "establishment_id", "establishment_number", "establishment_name", "fips_code", "county", "state",
+                  "operation_category_year", "size_classifier_mode"]:
             if c in df.columns:
                 df[c] = df[c].astype("string").str.strip()
 
@@ -1242,110 +1401,60 @@ def section_size_panel():
         )
         df.loc[df["fips_code"].str.len() != 5, "fips_code"] = pd.NA
 
-        # Build size code using numeric size fields first, then cleaned text fallback.
-        size_slaughter = pd.to_numeric(df.get("slaughter_volume_category_mode"), errors="coerce")
-        size_processing = pd.to_numeric(df.get("processing_volume_category_mode"), errors="coerce")
+        # Activity flags -> strict 0/1 ints
+        flag_cols = ["slaughterhouse_present_year", "processing_present_year", "meat_slaughter_present_year",
+                     "poultry_slaughter_present_year"] + list(LB_PER_HEAD)
+        for c in flag_cols:
+            df[c] = pd.to_numeric(df[c], errors="coerce").fillna(0).astype("Int64") if c in df.columns else pd.Series(0, index=df.index, dtype="Int64")
 
-        size_txt_key = _norm_text(df.get("size_classifier_mode", pd.Series(pd.NA, index=df.index)))
-        txt_map = {
-            "verysmall": 1,
-            "small": 2,
-            "medium": 3,
-            "large": 4,
-            "verylarge": 5,
-        }
-        size_text = size_txt_key.map(txt_map)
+        # Type: four mutually exclusive categories
+        df["operation_category_year"] = df["operation_category_year"].where(df["operation_category_year"].isin(TYPE_CATEGORIES), "other")
+        df["type_slaughter_only"] = (df["operation_category_year"] == "slaughter_only").astype("Int64")
+        df["type_processing_only"] = (df["operation_category_year"] == "processing_only").astype("Int64")
+        df["type_both"] = (df["operation_category_year"] == "both_slaughter_and_processing").astype("Int64")
+        df["type_other"] = (df["operation_category_year"] == "other").astype("Int64")
 
-        size_code_final = size_slaughter.combine_first(size_processing).combine_first(size_text)
-        size_source = np.where(
-            size_slaughter.notna(),
-            "slaughter_volume_category_mode",
-            np.where(
-                size_processing.notna(),
-                "processing_volume_category_mode",
-                np.where(size_text.notna(), "size_classifier_mode_text", "missing"),
-            ),
-        )
+        # Size by activity (1-5 and small / medium / large), only where the plant does the activity
+        df["size_slaughter_cat"] = _size_category(df["slaughter_volume_category_mode"], df["slaughterhouse_present_year"])
+        df["size_processing_cat"] = _size_category(df["processing_volume_category_mode"], df["processing_present_year"])
+        df["size_slaughter_group"] = df["size_slaughter_cat"].map(SIZE_GROUP).astype("string")
+        df["size_processing_group"] = df["size_processing_cat"].map(SIZE_GROUP).astype("string")
 
-        df["size_code_final"] = pd.to_numeric(size_code_final, errors="coerce").astype("Int64")
-        df["size_source"] = pd.Series(size_source, index=df.index, dtype="string")
-        df["size_text_key"] = size_txt_key
-        df["size_bucket_final"] = df["size_code_final"].astype("Int64").astype("string").fillna("missing")
+        df["size_scale"] = np.where(df["year"] >= CURRENT_SIZE_SCALE_FROM_YEAR, "current", "legacy")
 
-        # Ensure operation category exists and make dummies
-        allowed_cats = [
-            "both_slaughter_and_processing",
-            "slaughter_only",
-            "processing_only",
-            "other_or_unclear",
-            "neither_signal",
-        ]
-        df["operation_category_year"] = df["operation_category_year"].fillna("other_or_unclear")
-        df.loc[~df["operation_category_year"].isin(allowed_cats), "operation_category_year"] = "other_or_unclear"
+        # Primary activity for plants doing both, then the combined type (interim columns are kept)
+        df = pd.concat([df, _primary_activity(df)], axis=1)
+        df["type_primary_slaughter"] = pd.Series(pd.NA, index=df.index, dtype="Int64")
+        df["type_primary_processing"] = pd.Series(pd.NA, index=df.index, dtype="Int64")
+        decided = ~df["type_both"].eq(1) | df["primary_slaughter"].notna()
+        df.loc[decided, "type_primary_slaughter"] = (
+            df["type_slaughter_only"].eq(1) | (df["type_both"].eq(1) & df["primary_slaughter"].eq(1))
+        )[decided].astype(int)
+        df.loc[decided, "type_primary_processing"] = (
+            df["type_processing_only"].eq(1) | (df["type_both"].eq(1) & df["primary_processing"].eq(1))
+        )[decided].astype(int)
 
-        for cat in allowed_cats:
-            col = f"type_{cat}"
-            df[col] = (df["operation_category_year"] == cat).astype("Int64")
-
-        # Existing signal columns -> strict 0/1 ints
-        signal_cols = [
-            "slaughterhouse_present_year",
-            "processing_present_year",
-            "meat_slaughter_present_year",
-            "poultry_slaughter_present_year",
-        ]
-        for c in signal_cols:
-            if c in df.columns:
-                df[c] = pd.to_numeric(df[c], errors="coerce").fillna(0).astype("Int64")
-            else:
-                df[c] = pd.Series(0, index=df.index, dtype="Int64")
-
-        # Keep one row per establishment-year (defensive dedupe)
+        # One row per establishment-year (defensive dedupe)
         dedupe_cols = ["est_key", "year"]
-        prefer_cols = [
-            "fips_code",
-            "size_code_final",
-            "operation_category_year",
-            "slaughterhouse_present_year",
-            "processing_present_year",
-        ]
+        prefer_cols = ["fips_code", "size_slaughter_cat", "size_processing_cat", "operation_category_year",
+                       "slaughterhouse_present_year", "processing_present_year"]
         df["_non_null_score"] = df[prefer_cols].notna().sum(axis=1).astype("Int64")
         df = df.sort_values(dedupe_cols + ["_non_null_score"], ascending=[True, True, False])
-        est_year = df.drop_duplicates(dedupe_cols, keep="first").copy()
-        est_year = est_year.drop(columns=["_non_null_score"])
+        est_year = df.drop_duplicates(dedupe_cols, keep="first").copy().drop(columns=["_non_null_score"])
+        print(f"Establishment-years: {len(df)} read, {len(est_year)} after dedupe on (est_key, year)")
 
         interim_cols = [
-            "est_key",
-            "establishment_id",
-            "establishment_number",
-            "establishment_name",
-            "year",
-            "fips_code",
-            "county",
-            "city",
-            "state",
-            "zip",
-            "operation_category_year",
-            "type_both_slaughter_and_processing",
-            "type_slaughter_only",
-            "type_processing_only",
-            "type_other_or_unclear",
-            "type_neither_signal",
-            "slaughterhouse_present_year",
-            "processing_present_year",
-            "meat_slaughter_present_year",
-            "poultry_slaughter_present_year",
-            "size_code_final",
-            "size_bucket_final",
-            "size_source",
-            "size_text_key",
-            "size_classifier_mode",
-            "processing_volume_category_mode",
-            "slaughter_volume_category_mode",
-            "geo_source_primary",
-            "fips_fill_method",
-            "geo_fallback_from_year",
-            "geo_forward_from_year",
+            "est_key", "establishment_id", "establishment_number", "establishment_name", "year",
+            "fips_code", "county", "city", "state", "zip",
+            "operation_category_year", "type_slaughter_only", "type_processing_only", "type_both", "type_other",
+            "primary_slaughter", "primary_processing", "primary_ambiguous", "primary_basis",
+            "type_primary_slaughter", "type_primary_processing",
+            "slaughterhouse_present_year", "processing_present_year", "meat_slaughter_present_year", "poultry_slaughter_present_year",
+            "slaughter_cattle", "slaughter_hog", "slaughter_chicken", "slaughter_other_poultry", "slaughter_other_meat",
+            "size_slaughter_cat", "size_slaughter_group", "size_processing_cat", "size_processing_group", "size_scale",
+            "size_classifier_mode", "processing_volume_category_mode", "slaughter_volume_category_mode",
+            "activities_text", "activities_source",
+            "geo_source_primary", "fips_fill_method", "geo_fallback_from_year", "geo_forward_from_year",
         ]
         interim_cols = [c for c in interim_cols if c in est_year.columns]
         interim = est_year[interim_cols].copy()
@@ -1353,84 +1462,87 @@ def section_size_panel():
         interim_out = os.path.join(diagnostic_dir, f"{today_str}_fsis_establishment_year_fips_size_type_interim.csv")
         interim.to_csv(interim_out, index=False)
 
-        # Build county-year summary from establishments with FIPS.
-        county_src = interim.loc[interim["fips_code"].notna() & interim["year"].notna()].copy()
-        county_src["year"] = pd.to_numeric(county_src["year"], errors="coerce").astype("Int64")
-        county_src = county_src.dropna(subset=["year"])
-        county_src["year"] = county_src["year"].astype(int)
-
-        county_src["est_size_combo_key"] = (
-            county_src["est_key"].astype("string") + "::" + county_src["size_bucket_final"].astype("string")
-        )
-
-        # Size dummies for summary columns
-        for b in ["1", "2", "3", "4", "5", "missing"]:
-            county_src[f"size_bucket_{b}"] = (county_src["size_bucket_final"] == b).astype("Int64")
-
-        agg_cols = {
-            "n_unique_establishments": ("est_key", "nunique"),
-            "n_unique_est_size_combos": ("est_size_combo_key", "nunique"),
-            "n_slaughterhouse_present_establishments": ("slaughterhouse_present_year", "sum"),
-            "n_processing_present_establishments": ("processing_present_year", "sum"),
-            "n_meat_slaughter_establishments": ("meat_slaughter_present_year", "sum"),
-            "n_poultry_slaughter_establishments": ("poultry_slaughter_present_year", "sum"),
-            "n_type_both_slaughter_and_processing": ("type_both_slaughter_and_processing", "sum"),
-            "n_type_slaughter_only": ("type_slaughter_only", "sum"),
-            "n_type_processing_only": ("type_processing_only", "sum"),
-            "n_type_other_or_unclear": ("type_other_or_unclear", "sum"),
-            "n_type_neither_signal": ("type_neither_signal", "sum"),
-            "n_size_bucket_1": ("size_bucket_1", "sum"),
-            "n_size_bucket_2": ("size_bucket_2", "sum"),
-            "n_size_bucket_3": ("size_bucket_3", "sum"),
-            "n_size_bucket_4": ("size_bucket_4", "sum"),
-            "n_size_bucket_5": ("size_bucket_5", "sum"),
-            "n_size_bucket_missing": ("size_bucket_missing", "sum"),
-            "county_name_any": ("county", _first_non_null),
-            "state_any": ("state", _first_non_null),
-        }
-
-        county_summary = (
-            county_src.groupby(["fips_code", "year"], as_index=False)
-            .agg(**agg_cols)
-            .rename(columns={"fips_code": "fips"})
-            .sort_values(["fips", "year"])
-            .reset_index(drop=True)
-        )
-
+        county_summary = build_county_summary(interim)
         final_out = os.path.join(diagnostic_dir, f"{today_str}_fsis_county_year_fips_est_size_type_summary.csv")
         county_summary.to_csv(final_out, index=False)
 
-        # Small QA artifact for quick sanity checks
-        qa_metrics = pd.DataFrame(
-            {
-                "metric": [
-                    "n_interim_rows",
-                    "n_interim_unique_est_key",
-                    "n_interim_missing_fips",
-                    "n_interim_missing_size",
-                    "n_county_year_rows",
-                    "n_county_unique_fips",
-                    "n_county_year_est_size_combos_total",
-                ],
-                "value": [
-                    len(interim),
-                    int(interim["est_key"].nunique()),
-                    int(interim["fips_code"].isna().sum()),
-                    int((interim["size_bucket_final"] == "missing").sum()),
-                    len(county_summary),
-                    int(county_summary["fips"].nunique()),
-                    int(county_summary["n_unique_est_size_combos"].sum()),
-                ],
-            }
+        # QA table: counts by year for every new classification, printed and saved
+        by_year = interim.groupby("year").agg(
+            establishments=("est_key", "size"),
+            slaughter=("slaughterhouse_present_year", "sum"),
+            processing=("processing_present_year", "sum"),
+            slaughter_only=("type_slaughter_only", "sum"),
+            processing_only=("type_processing_only", "sum"),
+            both=("type_both", "sum"),
+            other=("type_other", "sum"),
+            primary_slaughter=("primary_slaughter", "sum"),
+            primary_processing=("primary_processing", "sum"),
+            primary_ambiguous=("primary_ambiguous", "sum"),
+            cattle=("slaughter_cattle", "sum"),
+            hog=("slaughter_hog", "sum"),
+            chicken=("slaughter_chicken", "sum"),
+            other_poultry=("slaughter_other_poultry", "sum"),
+            other_meat=("slaughter_other_meat", "sum"),
+            missing_fips=("fips_code", lambda s: int(s.isna().sum())),
         )
         qa_out = os.path.join(qa_dir, f"{today_str}_fsis_size_type_panel_metrics.csv")
-        qa_metrics.to_csv(qa_out, index=False)
+        by_year.reset_index().to_csv(qa_out, index=False)
 
         print("Saved:", interim_out)
         print("Saved:", final_out)
         print("Saved QA:", qa_out)
         print("Interim shape:", interim.shape)
         print("County-year shape:", county_summary.shape)
+        print(by_year.to_string())
+
+
+    def build_county_summary(interim: pd.DataFrame) -> pd.DataFrame:
+        """County-year counts of establishments (rows with a FIPS only)."""
+        src = interim.loc[interim["fips_code"].notna() & interim["year"].notna()].copy()
+        src["year"] = src["year"].astype(int)
+        for k in range(1, 6):
+            src[f"size_slaughter_{k}"] = src["size_slaughter_cat"].eq(k).astype("Int64")
+            src[f"size_processing_{k}"] = src["size_processing_cat"].eq(k).astype("Int64")
+        src["size_slaughter_missing"] = (src["slaughterhouse_present_year"].eq(1) & src["size_slaughter_cat"].isna()).astype("Int64")
+        src["size_processing_missing"] = (src["processing_present_year"].eq(1) & src["size_processing_cat"].isna()).astype("Int64")
+        for g in ("small", "medium", "large"):
+            src[f"size_slaughter_{g}"] = src["size_slaughter_group"].eq(g).astype("Int64")
+            src[f"size_processing_{g}"] = src["size_processing_group"].eq(g).astype("Int64")
+
+        agg = {
+            "n_unique_establishments": ("est_key", "nunique"),
+            "n_slaughterhouse_present_establishments": ("slaughterhouse_present_year", "sum"),
+            "n_processing_present_establishments": ("processing_present_year", "sum"),
+            "n_meat_slaughter_establishments": ("meat_slaughter_present_year", "sum"),
+            "n_poultry_slaughter_establishments": ("poultry_slaughter_present_year", "sum"),
+            "n_slaughter_cattle": ("slaughter_cattle", "sum"),
+            "n_slaughter_hog": ("slaughter_hog", "sum"),
+            "n_slaughter_chicken": ("slaughter_chicken", "sum"),
+            "n_slaughter_other_poultry": ("slaughter_other_poultry", "sum"),
+            "n_slaughter_other_meat": ("slaughter_other_meat", "sum"),
+            "n_type_slaughter_only": ("type_slaughter_only", "sum"),
+            "n_type_processing_only": ("type_processing_only", "sum"),
+            "n_type_both": ("type_both", "sum"),
+            "n_type_other": ("type_other", "sum"),
+            "n_primary_slaughter": ("primary_slaughter", "sum"),
+            "n_primary_processing": ("primary_processing", "sum"),
+            "n_primary_ambiguous": ("primary_ambiguous", "sum"),
+            "n_type_primary_slaughter": ("type_primary_slaughter", "sum"),
+            "n_type_primary_processing": ("type_primary_processing", "sum"),
+        }
+        for k in list(range(1, 6)) + ["missing", "small", "medium", "large"]:
+            agg[f"n_size_slaughter_{k}"] = (f"size_slaughter_{k}", "sum")
+            agg[f"n_size_processing_{k}"] = (f"size_processing_{k}", "sum")
+        agg["county_name_any"] = ("county", _first_non_null)
+        agg["state_any"] = ("state", _first_non_null)
+
+        return (
+            src.groupby(["fips_code", "year"], as_index=False)
+            .agg(**agg)
+            .rename(columns={"fips_code": "fips"})
+            .sort_values(["fips", "year"])
+            .reset_index(drop=True)
+        )
 
 
     if __name__ == "__main__":
