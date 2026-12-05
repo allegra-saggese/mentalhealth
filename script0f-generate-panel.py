@@ -8,7 +8,7 @@ Reads:   Data/clean/*.csv (script0a-0e outputs)
 Writes:  Data/merged/<date>_{panel, panel_05_10, panel_10_20, panel_census_years, panel_fsis}.csv
 Run:     python3 script0f-generate-panel.py
 Notes:   CAFO census values are forward-filled between census years; a county with no CAFO row for any species is zero-filled in census years
-         (a census-year blank species count is set to 0 before the forward-fill, D-53; 2000-01 stay blank); FSIS columns live only in panel_fsis.csv.
+         (a census-year blank species count is set to 0 before the forward-fill, D-53; 2000-01 stay blank); FSIS columns live only in panel_fsis.csv (2007+; size, species and type from 2017).
          CDC missingness flags and CHR count imputation are explained in README.md, "Key Design Decisions".
          The generic CAFO columns (small_cafo, medium_cafo, large_cafo, bin_sum_cafo, total_heads_cafo, any_large_cafo,
          any_medium_or_large_cafo, n_rows) use the cattle, hogs and chickens rows only, because cattle contains beef and dairy
@@ -30,7 +30,7 @@ MERGE_DESCRIPTORS = {
     "annual_controls_county_year",
     "cdc_county_year_deathsofdespair",
     "crime_fips_level_final",
-    "fsis_county_year_fips_est_size_type_summary_filled",
+    "fsis_county_year_sites_2007_2025",   # the one FSIS county-year file (script0e section fsis-panel; D-74, D-80, D-81)
     "mentalhealthrank_full",
     "population_full",
 }
@@ -833,7 +833,7 @@ _drop.update(
 )
 
 # 9. FSIS metadata
-_FSIS_SFX = "_fsis_county_year_fips_est_size_type_summary_filled"
+_FSIS_SFX = "_fsis_county_year_sites_2007_2025"
 _drop.update(
     c for c in merged_all.columns
     if c.endswith(_FSIS_SFX) and any(
@@ -891,7 +891,7 @@ def _strip_source_suffixes(name: str) -> str:
     # Fix double-cafo: any_large_cafo_cafo → any_large_cafo
     n = n.replace("_cafo_cafo", "_cafo")
     n = n.replace("_cdc_county_year_deathsofdespair", "_despair")
-    n = n.replace("_fsis_county_year_fips_est_size_type_summary_filled", "_fsis")
+    n = n.replace("_fsis_county_year_sites_2007_2025", "_fsis")
     n = n.replace("_crime_fips_level_final", "_crime")
     return n
 
@@ -953,10 +953,11 @@ print("Saved:", slice_05_10_path,  "| rows:", len(slice_2005_2010))
 print("Saved:", slice_10_20_path,  "| rows:", len(slice_2010_2020))
 print("Saved:", slice_census_path, "| rows:", len(slice_census_yrs))
 
-# --- Panel B: with FSIS, restricted to 2017+ ---
-# Use only for analyses that include slaughterhouse presence/count as a variable.
-# Restricting to 2017+ avoids the all-NaN FSIS rows that dominate earlier years.
-panel_fsis = merged_all[merged_all["year"] >= 2017].copy()
+# --- Panel B: with FSIS, restricted to 2007+ ---
+# Use only for analyses that include slaughterhouse presence/count as a variable. The activity dummies (D-80) start in 2007; the size, species,
+# type and primary-activity columns exist from 2017 and are blank before. Counties with no plant have no FSIS row and stay missing here.
+assert not merged_all.columns.duplicated().any(), "duplicate column names after the renames"
+panel_fsis = merged_all[merged_all["year"] >= 2007].copy()
 out_fsis_path = os.path.join(merged_dir, f"{today_str}_panel_fsis.csv")
 panel_fsis.to_csv(out_fsis_path, index=False)
 print("Saved:", out_fsis_path, "| rows:", len(panel_fsis), "| cols:", panel_fsis.shape[1])

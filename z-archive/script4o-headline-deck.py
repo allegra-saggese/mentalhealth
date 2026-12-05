@@ -62,14 +62,14 @@ def frag_data(ev):
     S._fragment("headline__data_outcomes", t1, "Reported A2 regressions (county and year effects, control set of 8), first expansion of large dairies. " + note(["4a-designs"]), size=r"\small")
     sp = newest("4j-split", "split_results.csv")
     f = sp[(sp.window == "full 2010-2023") & (sp.estimator == "Callaway-Sant'Anna")].set_index("design")
-    pk = newest("4n-fsis-ctrl", "overall.csv")
+    pk = newest("4n-fsis-ctrl-slaughter", "overall.csv")
     pk = pk[(pk.outcome == OUT) & (pk.spec == "without ClosePost") & (pk.estimator == "TWFE")].set_index("version")
     rows2 = [f"First expansion (E2), large dairies & {int(f.loc['E2', 'treated_counties'])} & {int(f.loc['E2', 'counties']):,} & {f.loc['E2', 'cohorts'].replace(',', ', ')}",
              f"First entry (E3), large dairies, clean controls & {int(f.loc['E3', 'treated_counties'])} & {int(f.loc['E3', 'counties']):,} & {f.loc['E3', 'cohorts'].replace(',', ', ')}",
              f"Large FSIS plant, county entry & {int(pk.loc['county entry', 'treated_counties'])} & {int(pk.loc['county entry', 'counties']):,} & 2018--2023",
              f"Large FSIS plant, zone entry (all counties) & {int(pk.loc['zone A all counties in zone', 'treated_counties'])} & {int(pk.loc['zone A all counties in zone', 'counties']):,} & 2018--2023"]
     t2 = S._tab("@{}lrrl@{}", "Design (Poor MH Days sample) & Treated counties & Counties & First treated (cohorts)", rows2)
-    S._fragment("headline__data_events", t2, "Dairy cohorts are census waves; plant cohorts are years. Counts are those of the Callaway--Sant'Anna usable sample. " + note(["4j-split", "4n-fsis-ctrl"]), size=r"\small")
+    S._fragment("headline__data_events", t2, "Dairy cohorts are census waves; plant cohorts are years. Counts are those of the Callaway--Sant'Anna usable sample. " + note(["4j-split", "4n-fsis-ctrl-slaughter"]), size=r"\small")
 
 
 def frag_scorecard(ev):
@@ -164,11 +164,11 @@ def frag_split():
 
 
 def frag_fsis():
-    k = newest("4k-fsis-large", "overall.csv")
-    l = newest("4l-fsis-cz", "overall.csv")
-    m = newest("4m-fsis-clean", "overall.csv")
-    n = newest("4n-fsis-ctrl", "overall.csv")
-    mv = newest("4m-fsis-clean", "manyvsnone.csv")
+    k = newest("4k-fsis-large-slaughter", "overall.csv")
+    l = newest("4l-fsis-cz-slaughter", "overall.csv")
+    m = newest("4m-fsis-clean-slaughter", "overall.csv")
+    n = newest("4n-fsis-ctrl-slaughter", "overall.csv")
+    mv = newest("4m-fsis-clean-slaughter", "manyvsnone.csv")
     rows = []
 
     def add(label, q, est, pre=""):
@@ -198,7 +198,7 @@ def frag_fsis():
     rows.append(f"Many vs none & TWFE & {int(x.many_counties)}/{int(x.none_counties):,} & {cell(x.estimate, x.se)} & {pstr(x.p)} & leads $p$ {'< 0.001' if x.pre_joint_p < 0.001 else '= ' + pstr(x.pre_joint_p)}; not read")
     t = S._tab("@{}llrccl@{}", "Design & Estimator & Treated & Effect (SE), days & $p$ & Pre-trend", rows)
     S._fragment("headline__fsis", t, "Poor MH Days, 2017--2023, large FSIS plants (size code 4 or 5); zone entry = commuting-zone exposure (D-64); closure rows D-65, D-66. Negative = fewer poor mental health days. "
-                + note(["4k-fsis-large", "4l-fsis-cz", "4m-fsis-clean", "4n-fsis-ctrl"]), size=r"\small")
+                + note(["4k-fsis-large-slaughter", "4l-fsis-cz-slaughter", "4m-fsis-clean-slaughter", "4n-fsis-ctrl-slaughter"]), size=r"\small")
 
 
 def frag_gp():
@@ -217,9 +217,9 @@ def frag_gp():
 
 # ------------------------------------------------------------------------------------------------- figure
 def fig_fsis_event():
-    k = newest("4k-fsis-large", "event_time.csv")
-    l = newest("4l-fsis-cz", "event_time.csv")
-    n = newest("4n-fsis-ctrl", "event_time.csv")
+    k = newest("4k-fsis-large-slaughter", "event_time.csv")
+    l = newest("4l-fsis-cz-slaughter", "event_time.csv")
+    n = newest("4n-fsis-ctrl-slaughter", "event_time.csv")
     panels = [("County entry (CS)", k[(k.design == "entry") & (k.sensitivity == "baseline") & (k.outcome == OUT)], "att", "se_state"),
               ("County entry, closure\ncontrolled (imputation)", n[(n.version == "county entry") & (n.spec == "with ClosePost") & (n.outcome == OUT)], "est", "se"),
               ("Zone entry, all counties (CS)", l[(l.version == "A all counties in zone") & (l.sensitivity == "baseline") & (l.outcome == OUT)], "att", "se_state")]

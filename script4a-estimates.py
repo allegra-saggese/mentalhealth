@@ -452,12 +452,12 @@ def section_designs():
     fsis_rows = []
     try:
         _fp = latest_file_glob(os.path.join(db_data, "merged"), "*_panel_fsis.csv")
-        _f = pd.read_csv(_fp, low_memory=False)[["fips", "year", "n_unique_establishments_fsis"]]
+        _f = pd.read_csv(_fp, low_memory=False)[["fips", "year", "n_sites_fsis"]]
         _f["fips"] = _f["fips"].astype(str).str.zfill(5)
         dff = df.merge(_f, on=["fips", "year"], how="left")
         cov = dff["year"].between(2017, 2023)
         # Outside 2017-2023 the FSIS panel simply does not cover: NaN, never 0.
-        dff["any_fsis"] = np.where(cov, (dff["n_unique_establishments_fsis"].fillna(0) > 0)
+        dff["any_fsis"] = np.where(cov, (dff["n_sites_fsis"].fillna(0) > 0)
                                    .astype(float), np.nan)
         for tid, tcol in CORE_TREATMENTS.items():
             extra_spec = SPEC_EXTRA_REGRESSORS.get(tid, [])
@@ -1224,7 +1224,7 @@ def section_fsis():
     OUT = tables_dir    # output-name tag "4a-fsis" (packages.py); was folder script4r
     TODAY = date.today().strftime("%Y-%m-%d")
     CONTROLS = COVARIATE_ORDER[:8]
-    SLAUGHTER = "n_slaughterhouse_present_establishments_fsis"
+    SLAUGHTER = "n_type_primary_slaughter_fsis"
     FSIS_YEARS = (2017, 2023)
 
 

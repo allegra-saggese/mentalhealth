@@ -7,18 +7,29 @@ Sections (run in this order; choose with --only):
   extract     raw FOIA demographic + MPI directory files -> establishment-year panels, county-year presence panel, QA files
   size-panel  establishment-year type, primary activity (tie rule), species and size-by-activity panel; blank county codes reused from the
               April 2026 filled run; county-year summary                                               -> *_interim_priorfips.csv
-  fills       manual ZIP workbook, deterministic ZIP / Connecticut / city-state / establishment-history fills, manual county labels
-              -> clean/YYYY-MM-DD_fsis_county_year_fips_est_size_type_summary_filled.csv (the file script0f merges)
+  hud-lookup  local HUD ZIP-County workbooks (December file of each year) -> ZIP-year county lookup read by fills
+  fills       HUD ZIP-year county (only ZIP source; D-77), Connecticut, city-state, establishment-history fills, manual county labels
+              -> clean/YYYY-MM-DD_fsis_county_year_fips_est_size_type_summary_filled.csv (2017+ input of fsis-panel)
+  directory-years  one establishment-year table 2007-2025 (MPI directory snapshots 2007-2016 + the 2017-2025 interim_filled file, one plant key across
+              the 2016/2017 break), activities-only slaughter/processing flags, county codes for 2007-2016 (own record, HUD 2010-2016, city-state),
+              county-year n_ / any_ activity summary   -> diagnostic/*_fsis_establishment_year_2007_2025.csv, clean/*_fsis_county_year_activity_dummies_2007_2025.csv
+  fsis-panel  joins the two county-year files on (fips, year) -> clean/*_fsis_county_year_sites_2007_2025.csv (the one FSIS file script0f merges; "site" = a listed FSIS plant)
 
 One county-summary builder (build_county_summary) serves every section. Replaces script0e-fsis-slaughterhouses.py, script0i-fsis-hud-fill.py
 and script0l-fsis-manual-and-deterministic-fill.py plus the earlier subprocess orchestrator (all moved to z-archive/fsis-scripts-pre-combine/).
-Plan: quality_reports/plans/2026-12-03_combine-fsis-scripts.md. The HUD ZIP-county step (local crosswalk files) is added when the files are in place.
-Run:  PYTHONHASHSEED=0 python3 script0e-fsis-clean-all.py [--only extract size-panel fills] [--skip-manual-zip] [--skip-manual-county]
-                                                          [--require-manual-zip] [--require-manual-county]
+Data assumptions (full text: code-audit/plans/CONTROL-DECISION-REGISTER.md, D-71 to D-74):
+  1. Volume codes 1-5 are categories, not quantities; 2017-2023 (legacy scale) and 2024-2025 (current scale) are kept side by side (size_scale).
+  2. A plant doing both is primary processing or slaughter only if the pound ranges of its two volume codes do not overlap (2024-2025).
+  3. Everything else that does both (about equal, legacy scale, no species flag, no size) counts as primary slaughter (primary_basis says why).
+  4. Missing data stay missing; presence uses the union rule and one October snapshot per year.
+Plan: quality_reports/plans/2026-12-03_combine-fsis-scripts.md.
+Run:  PYTHONHASHSEED=0 python3 script0e-fsis-clean-all.py [--only extract size-panel hud-lookup fills directory-years] [--skip-manual-county]
+                                                          [--require-manual-county]
 """
 import argparse
 import io
 import os
+import re
 import sys
 from datetime import date
 
@@ -31,6 +42,7 @@ from functions import (
     normalize_text_upper,
     first_non_null,
     STATE_ABBR_TO_FIPS2,
+    US_STATE_CODES,
 )
 from packages import db_data, diagnostic_dir
 
@@ -58,6 +70,9 @@ def build_county_summary(interim: pd.DataFrame) -> pd.DataFrame:
         if c in interim.columns:
             interim[c] = pd.to_numeric(interim[c], errors="coerce").astype("Int64")
     src = interim.loc[interim["fips_code"].notna() & interim["year"].notna()].copy()
+    # D-76: panel scope is the 50 states and DC. Territory rows (PR, GU, VI, AS, MP) stay in the interim plant-year files
+    # but never enter the county-year summary.
+    src = src.loc[src["fips_code"].astype(str).str.zfill(5).str[:2].isin(US_STATE_CODES)].copy()
     src["year"] = src["year"].astype(int)
     for k in range(1, 6):
         src[f"size_slaughter_{k}"] = src["size_slaughter_cat"].eq(k).astype("Int64")
@@ -69,11 +84,11 @@ def build_county_summary(interim: pd.DataFrame) -> pd.DataFrame:
         src[f"size_processing_{g}"] = src["size_processing_group"].eq(g).astype("Int64")
 
     agg = {
-        "n_unique_establishments": ("est_key", "nunique"),
-        "n_slaughterhouse_present_establishments": ("slaughterhouse_present_year", "sum"),
-        "n_processing_present_establishments": ("processing_present_year", "sum"),
-        "n_meat_slaughter_establishments": ("meat_slaughter_present_year", "sum"),
-        "n_poultry_slaughter_establishments": ("poultry_slaughter_present_year", "sum"),
+        "n_sites": ("est_key", "nunique"),
+        "n_slaughter_union": ("slaughterhouse_present_year", "sum"),
+        "n_processing_union": ("processing_present_year", "sum"),
+        "n_meat_slaughter_union": ("meat_slaughter_present_year", "sum"),
+        "n_poultry_slaughter_union": ("poultry_slaughter_present_year", "sum"),
         "n_slaughter_cattle": ("slaughter_cattle", "sum"),
         "n_slaughter_hog": ("slaughter_hog", "sum"),
         "n_slaughter_chicken": ("slaughter_chicken", "sum"),
@@ -109,9 +124,27 @@ DATED = r"^(\d{4}-\d{2}-\d{2})_"
 INTERIM_SRC = DATED + r"fsis_establishment_year_fips_size_type_interim_priorfips\.csv$"
 COUNTY_SRC = DATED + r"fsis_county_year_fips_est_size_type_summary_priorfips\.csv$"
 FIPS_KEY = DATED + r"fips_full\.csv$"
-MANUAL_ZIP = DATED + r"fsis_unmatched_unique_zip_for_manual_fips\.xlsx$"
 HUD_LOOKUP = DATED + r"fsis_zip_year_fips_lookup_from_hud_bulk\.csv$"
 MANUAL_COUNTY = DATED + r"fsis_missing_county_labels_manual_template\.csv$"
+
+# HUD-USPS ZIP-County crosswalk files (one workbook per quarter, downloaded by hand from DataLumos project 219325).
+HUD_ZIP_COUNTY_DIR = os.path.join(db_data, "raw", "hud-icrps", "HUD-USPS ZIP Crosswalk", "ZIP-County")
+HUD_QUARTER_MONTH = "12"        # the December file of each year: the ZIP geography at the end of the FSIS snapshot year
+HUD_STAND_IN = {2025: 2024}     # no December 2025 file exists; the December 2024 file stands in (labelled in hud_year_status)
+
+# ---------------------------------------------------------------------------------------------------------------------
+# MANUAL DECISIONS (D-78): ZIP (or city) -> county found by hand where the HUD crosswalk has no entry for the ZIP.
+# One line per ZIP: zip5 -> (county FIPS, county and state, how it was found). Applied only to plant-years still blank after the HUD fill,
+# and only when the FIPS state prefix agrees with the plant's state. Add a line here and a line to D-78 in the decision register together.
+# ---------------------------------------------------------------------------------------------------------------------
+MANUAL_ZIP_DECISIONS = {
+    "36702": ("01047", "Dallas County, AL", "ZIP is Selma, AL, county seat of Dallas County (owner's check, Wikipedia: Selma, Alabama), 2026-12-04"),
+}
+# Same idea for plants whose ZIP looks mistyped (the ZIP is absent from HUD, or belongs to another state): (state, CITY) -> (county FIPS, county, how found).
+MANUAL_CITY_DECISIONS = {
+    ("WI", "TWO RIVERS"): ("55071", "Manitowoc County, WI", "ZIP in the file (45241) is an Ohio ZIP; ZIP appears mistyped; county from the city in the file, 2026-12-04"),
+    ("TN", "OBION"): ("47131", "Obion County, TN", "ZIP in the file (38200) is not a listed ZIP; ZIP appears mistyped; county from the city in the file, 2026-12-04"),
+}
 
 
 def newest(dirpath, pattern):
@@ -161,88 +194,9 @@ def apply_fill(out, candidate_col, method_label, flag_col):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Step 1: manual ZIP fill (former script0l)
+# Step 1: deterministic fill (former script0m): HUD ZIP-year, Connecticut, city-state, plant-ID history
 # ---------------------------------------------------------------------------------------------------------------------
-def step_manual_zip(df, manual_path, county_source_path):
-    manual = pd.read_excel(manual_path, dtype=str)
-    if "zip5" not in manual.columns or "fips_manual" not in manual.columns:
-        raise KeyError("Manual file must include columns: zip5, fips_manual")
-
-    df = df.copy()
-    df["zip5"] = normalize_zip5(df["zip5"] if "zip5" in df.columns else df.get("zip", pd.Series([pd.NA] * len(df))))
-    df["fips_code"] = normalize_fips5(df["fips_code"])
-
-    manual = manual[["zip5", "fips_manual"]].copy()
-    manual["zip5"] = normalize_zip5(manual["zip5"])
-    manual["fips_manual"] = normalize_fips5(manual["fips_manual"])
-    manual = manual.dropna(subset=["zip5", "fips_manual"]).drop_duplicates(["zip5"], keep="first")
-
-    out = df.merge(manual.rename(columns={"fips_manual": "fips_manual_from_zip"}), on="zip5", how="left")
-
-    mask_fill = out["fips_code"].isna() & out["fips_manual_from_zip"].notna()
-    out.loc[mask_fill, "fips_code"] = out.loc[mask_fill, "fips_manual_from_zip"]
-    out.loc[mask_fill, "fips_fill_method"] = out.loc[mask_fill, "fips_fill_method"].where(
-        out.loc[mask_fill, "fips_fill_method"].notna(), "manual_zip_template"
-    )
-    out["manual_zip_fips_filled"] = mask_fill.astype("Int64")
-
-    county_before = (
-        pd.read_csv(county_source_path, dtype=str, low_memory=False) if county_source_path is not None else None
-    )
-    county_before_rebuilt = build_county_summary(df)
-    county_after = build_county_summary(out)
-
-    qa = pd.DataFrame(
-        {
-            "metric": [
-                "n_rows_interim_before",
-                "n_rows_interim_after",
-                "n_missing_fips_before",
-                "n_missing_fips_after",
-                "n_rows_filled_manual_zip",
-                "n_unique_manual_zip_in_template",
-                "n_unique_manual_zip_used_to_fill",
-                "n_county_year_rows_before_source",
-                "n_county_year_rows_before_rebuilt",
-                "n_county_year_rows_after",
-                "delta_county_year_rows_rebuilt",
-                "n_unique_county_fips_before_source",
-                "n_unique_county_fips_before_rebuilt",
-                "n_unique_county_fips_after",
-                "delta_unique_county_fips_rebuilt",
-            ],
-            "value": [
-                len(df),
-                len(out),
-                int(df["fips_code"].isna().sum()),
-                int(out["fips_code"].isna().sum()),
-                int(mask_fill.sum()),
-                int(manual["zip5"].nunique()),
-                int(out.loc[mask_fill, "zip5"].nunique()),
-                int(len(county_before)) if county_before is not None else pd.NA,
-                int(len(county_before_rebuilt)),
-                int(len(county_after)),
-                int(len(county_after) - len(county_before_rebuilt)),
-                n_unique_fips(county_before) if county_before is not None and "fips" in county_before.columns else pd.NA,
-                n_unique_fips(county_before_rebuilt),
-                n_unique_fips(county_after),
-                n_unique_fips(county_after) - n_unique_fips(county_before_rebuilt),
-            ],
-        }
-    )
-    qa_files = {
-        f"{today_str}_fsis_manual_zip_fips_mapping_used.csv": manual,
-        f"{today_str}_fsis_manual_zip_fill_diff_metrics.csv": qa,
-    }
-    print("Step 1 manual ZIP rows filled:", int(mask_fill.sum()), "| missing FIPS before:", int(df["fips_code"].isna().sum()),
-          "after:", int(out["fips_code"].isna().sum()))
-    return out, qa_files
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Step 2: deterministic fill (former script0m)
-# ---------------------------------------------------------------------------------------------------------------------
-def step_deterministic(base, fips_key_path, manual_zip_path, hud_lookup_path):
+def step_deterministic(base, fips_key_path, hud_lookup_path):
     base = base.copy()
     base["fips_code"] = normalize_fips5(base["fips_code"])
     base["zip5"] = normalize_zip5(base["zip5"] if "zip5" in base.columns else base.get("zip", pd.Series([pd.NA] * len(base))))
@@ -261,12 +215,19 @@ def step_deterministic(base, fips_key_path, manual_zip_path, hud_lookup_path):
         "zip_candidate_manual",
         "zip_candidate_hud_stable",
         "zip_candidate_known_stable",
+        "zip5_for_hud",
+        "zip_source",
+        "zip_hud_ratio_score",
+        "zip_hud_n_counties",
         "zip_candidate_fips",
         "ct_candidate_fips",
         "ct_mapping_source",
         "city_state_candidate_fips",
         "id_history_candidate_fips",
         "filled_zip_fallback",
+        "filled_manual_zip_research",
+        "city_candidate_manual",
+        "filled_manual_city_research",
         "filled_ct_mapping",
         "filled_city_state_unique",
         "filled_id_history_unique",
@@ -284,92 +245,45 @@ def step_deterministic(base, fips_key_path, manual_zip_path, hud_lookup_path):
     # ------------------------------------------------------------------
     # 2a) ZIP fallback pass (deterministic sources only)
     # ------------------------------------------------------------------
-    out["zip_candidate_hud_year"] = pd.NA
-    out["zip_candidate_manual"] = pd.NA
-    out["zip_candidate_hud_stable"] = pd.NA
-    out["zip_candidate_known_stable"] = pd.NA
+    # HUD is the only ZIP source (D-77). A plant-year with no ZIP of its own borrows the ZIP of the same plant's nearest other year.
+    year_num = pd.to_numeric(out["year"], errors="coerce")
+    out["zip5_for_hud"] = out["zip5"]
+    out["zip_source"] = pd.Series("own_zip", index=out.index).where(out["zip5"].notna(), pd.NA)
+    have = pd.DataFrame({"est_key": out["est_key"], "yr": year_num, "zip_other": out["zip5"]}).dropna()
+    need = pd.DataFrame({"est_key": out["est_key"], "yr": year_num})[out["zip5"].isna() & out["fips_code"].isna() & year_num.notna()]
+    need = need.reset_index().merge(have, on="est_key", how="inner", suffixes=("", "_other"))
+    need["gap"] = (need["yr"] - need["yr_other"]).abs()
+    need = need.sort_values(["index", "gap", "yr_other"]).drop_duplicates("index").set_index("index")
+    out.loc[need.index, "zip5_for_hud"] = need["zip_other"]
+    out.loc[need.index, "zip_source"] = "zip_from_other_year"
+    n_zip_borrowed = len(need)
 
+    out["zip_candidate_fips"] = pd.NA
+    out["zip_hud_ratio_score"] = pd.NA
+    out["zip_hud_n_counties"] = pd.NA
     if hud_lookup_path is not None:
         hud = pd.read_csv(hud_lookup_path, dtype=str)
-        # exact zip-year from HUD lookup
-        h1 = hud[hud["fips_code_from_hud"].notna()][["year", "zip5", "fips_code_from_hud"]].drop_duplicates()
-        out = out.merge(
-            h1.rename(columns={"fips_code_from_hud": "zip_candidate_hud_year"}),
-            on=["year", "zip5"],
-            how="left",
-            suffixes=("", "_dup1"),
-        )
-        if "zip_candidate_hud_year_dup1" in out.columns:
-            out["zip_candidate_hud_year"] = out["zip_candidate_hud_year"].where(
-                out["zip_candidate_hud_year"].notna(), out["zip_candidate_hud_year_dup1"]
-            )
-            out = out.drop(columns=["zip_candidate_hud_year_dup1"])
+        h1 = hud[hud["fips_code_from_hud"].notna()][["year", "zip5", "fips_code_from_hud", "hud_ratio_score", "hud_n_counties"]]
+        h1 = h1.drop_duplicates(["year", "zip5"]).rename(columns={"zip5": "zip5_for_hud"})
+        assert not h1.duplicated(["year", "zip5_for_hud"]).any()
+        n_before = len(out)
+        out = out.drop(columns=["zip_candidate_fips", "zip_hud_ratio_score", "zip_hud_n_counties"]).merge(h1, on=["year", "zip5_for_hud"], how="left")
+        assert len(out) == n_before, "HUD merge changed the row count"
+        out = out.rename(columns={"fips_code_from_hud": "zip_candidate_fips", "hud_ratio_score": "zip_hud_ratio_score", "hud_n_counties": "zip_hud_n_counties"})
+    print("ZIPs borrowed from another year for blank-county plant-years:", n_zip_borrowed)
 
-        # stable zip-only from HUD lookup where zip -> one fips across years
-        hs = hud[hud["fips_code_from_hud"].notna()][["zip5", "fips_code_from_hud"]].drop_duplicates()
-        hs_n = hs.groupby("zip5")["fips_code_from_hud"].nunique().reset_index(name="n")
-        hs_ok = hs_n[hs_n["n"] == 1][["zip5"]]
-        hs_map = hs.merge(hs_ok, on="zip5", how="inner").drop_duplicates("zip5")
-        out = out.merge(
-            hs_map.rename(columns={"fips_code_from_hud": "zip_candidate_hud_stable"}),
-            on=["zip5"],
-            how="left",
-            suffixes=("", "_dup2"),
-        )
-        if "zip_candidate_hud_stable_dup2" in out.columns:
-            out["zip_candidate_hud_stable"] = out["zip_candidate_hud_stable"].where(
-                out["zip_candidate_hud_stable"].notna(), out["zip_candidate_hud_stable_dup2"]
-            )
-            out = out.drop(columns=["zip_candidate_hud_stable_dup2"])
+    n_zip = apply_fill(out, "zip_candidate_fips", "hud_zip_year", "filled_zip_fallback")
+    # keep the ZIP provenance only on rows the HUD step actually filled
+    out["zip_source"] = out["zip_source"].where(out["filled_zip_fallback"].eq(1), pd.NA)
+    out.loc[out["filled_zip_fallback"].ne(1), ["zip_hud_ratio_score", "zip_hud_n_counties"]] = pd.NA
 
-    if manual_zip_path is not None:
-        man = pd.read_excel(manual_zip_path, dtype=str)
-        if {"zip5", "fips_manual"}.issubset(man.columns):
-            man = man[["zip5", "fips_manual"]].copy()
-            man["zip5"] = normalize_zip5(man["zip5"])
-            man["fips_manual"] = normalize_fips5(man["fips_manual"])
-            man = man.dropna(subset=["zip5", "fips_manual"]).drop_duplicates(["zip5"], keep="first")
-            out = out.merge(
-                man.rename(columns={"fips_manual": "zip_candidate_manual"}),
-                on=["zip5"],
-                how="left",
-                suffixes=("", "_dup3"),
-            )
-            if "zip_candidate_manual_dup3" in out.columns:
-                out["zip_candidate_manual"] = out["zip_candidate_manual"].where(
-                    out["zip_candidate_manual"].notna(), out["zip_candidate_manual_dup3"]
-                )
-                out = out.drop(columns=["zip_candidate_manual_dup3"])
-
-    # stable zip from known valid rows in current interim
-    known = out[
-        out["fips_code"].notna()
-        & out["state_code"].notna()
-        & out["fips_code"].str[:2].eq(out["state_code"])
-        & out["zip5"].notna()
-    ][["zip5", "fips_code"]].drop_duplicates()
-    kz_n = known.groupby("zip5")["fips_code"].nunique().reset_index(name="n")
-    kz_ok = kz_n[kz_n["n"] == 1][["zip5"]]
-    kz_map = known.merge(kz_ok, on="zip5", how="inner").drop_duplicates("zip5")
-    out = out.merge(
-        kz_map.rename(columns={"fips_code": "zip_candidate_known_stable"}),
-        on=["zip5"],
-        how="left",
-        suffixes=("", "_dup4"),
-    )
-    if "zip_candidate_known_stable_dup4" in out.columns:
-        out["zip_candidate_known_stable"] = out["zip_candidate_known_stable"].where(
-            out["zip_candidate_known_stable"].notna(), out["zip_candidate_known_stable_dup4"]
-        )
-        out = out.drop(columns=["zip_candidate_known_stable_dup4"])
-
-    # priority: HUD zip-year, then manual, then HUD stable, then known stable
-    out["zip_candidate_fips"] = out["zip_candidate_hud_year"]
-    out["zip_candidate_fips"] = out["zip_candidate_fips"].where(out["zip_candidate_fips"].notna(), out["zip_candidate_manual"])
-    out["zip_candidate_fips"] = out["zip_candidate_fips"].where(out["zip_candidate_fips"].notna(), out["zip_candidate_hud_stable"])
-    out["zip_candidate_fips"] = out["zip_candidate_fips"].where(out["zip_candidate_fips"].notna(), out["zip_candidate_known_stable"])
-
-    n_zip = apply_fill(out, "zip_candidate_fips", "zip_fallback_deterministic", "filled_zip_fallback")
+    # Manual research decisions (D-78), only for rows HUD could not fill.
+    out["zip_candidate_manual"] = out["zip5_for_hud"].map({z: v[0] for z, v in MANUAL_ZIP_DECISIONS.items()})
+    n_manual = apply_fill(out, "zip_candidate_manual", "manual_zip_research", "filled_manual_zip_research")
+    out.loc[out["filled_manual_zip_research"].eq(1), "zip_source"] = "manual_research"
+    out["city_candidate_manual"] = [MANUAL_CITY_DECISIONS.get(k, (pd.NA,))[0] for k in zip(out["state_u"], out["city_u"])]
+    n_manual_city = apply_fill(out, "city_candidate_manual", "manual_city_research", "filled_manual_city_research")
+    out.loc[out["filled_manual_city_research"].eq(1), "zip_source"] = "manual_research_city"
 
     # ------------------------------------------------------------------
     # 2b) CT normalization pass (auditable mapping layer)
@@ -491,7 +405,7 @@ def step_deterministic(base, fips_key_path, manual_zip_path, hud_lookup_path):
 
     impossible = county_after.copy()
     for c in [
-        "n_unique_establishments",
+        "n_sites",
         "n_type_both",
         "n_type_slaughter_only",
         "n_type_processing_only",
@@ -499,11 +413,11 @@ def step_deterministic(base, fips_key_path, manual_zip_path, hud_lookup_path):
     ]:
         impossible[c] = pd.to_numeric(impossible[c], errors="coerce").fillna(0)
     impossible_rows = impossible[
-        (impossible["n_type_both"] > impossible["n_unique_establishments"])
-        | (impossible["n_type_slaughter_only"] > impossible["n_unique_establishments"])
-        | (impossible["n_type_processing_only"] > impossible["n_unique_establishments"])
-        | (impossible["n_type_other"] > impossible["n_unique_establishments"])
-        | (impossible[["n_type_both", "n_type_slaughter_only", "n_type_processing_only", "n_type_other"]].sum(axis=1) != impossible["n_unique_establishments"])
+        (impossible["n_type_both"] > impossible["n_sites"])
+        | (impossible["n_type_slaughter_only"] > impossible["n_sites"])
+        | (impossible["n_type_processing_only"] > impossible["n_sites"])
+        | (impossible["n_type_other"] > impossible["n_sites"])
+        | (impossible[["n_type_both", "n_type_slaughter_only", "n_type_processing_only", "n_type_other"]].sum(axis=1) != impossible["n_sites"])
     ]
 
     qa_metrics = pd.DataFrame(
@@ -553,15 +467,14 @@ def step_deterministic(base, fips_key_path, manual_zip_path, hud_lookup_path):
 
     fill_method_counts = pd.DataFrame(
         {
-            "method": ["zip_fallback_deterministic", "ct_mapping_deterministic", "city_state_unique", "id_history_unique"],
-            "n_rows_filled": [n_zip, n_ct, n_city, n_id],
+            "method": ["hud_zip_year", "manual_zip_research", "manual_city_research", "ct_mapping_deterministic", "city_state_unique", "id_history_unique"],
+            "n_rows_filled": [n_zip, n_manual, n_manual_city, n_ct, n_city, n_id],
         }
     )
 
     zip_audit_cols = [
         "year", "zip5", "state", "city", "establishment_id", "establishment_number", "fips_code",
-        "zip_candidate_hud_year", "zip_candidate_manual", "zip_candidate_hud_stable", "zip_candidate_known_stable",
-        "zip_candidate_fips", "filled_zip_fallback",
+        "zip5_for_hud", "zip_source", "zip_hud_ratio_score", "zip_hud_n_counties", "zip_candidate_fips", "filled_zip_fallback",
     ]
     zip_audit = out[out["zip5"].notna()][[c for c in zip_audit_cols if c in out.columns]].copy()
 
@@ -593,7 +506,7 @@ def step_deterministic(base, fips_key_path, manual_zip_path, hud_lookup_path):
         f"{today_str}_fsis_round2_residual_reason_counts.csv": residual_counts,
     }
     print("Step 2 missing FIPS before:", int(base["fips_code"].isna().sum()), "after:", int(out["fips_code"].isna().sum()))
-    print("Step 2 filled by method -> zip:", n_zip, "ct:", n_ct, "city_state:", n_city, "id_history:", n_id)
+    print("Step 2 filled by method -> hud zip:", n_zip, "manual zip:", n_manual, "manual city:", n_manual_city, "ct:", n_ct, "city_state:", n_city, "id_history:", n_id)
     print("Step 2 changed pre-existing nonmissing FIPS rows:", changed_nonmissing)
     print("Step 2 impossible type-total rows after:", len(impossible_rows))
     return out, qa_files
@@ -2252,25 +2165,149 @@ def section_size_panel():
     main()
 
 
+def hud_top_county_by_zip(path):
+    """One row per ZIP from one HUD ZIP-County workbook: the county holding the largest share of the ZIP's addresses.
+
+    Share = tot_ratio, then res_ratio, bus_ratio, oth_ratio when blank; ties break on county code so reruns give the same file.
+    Returns zip5, county, hud_ratio_score, hud_n_counties. Used by section hud-lookup (2017-2025) and section directory-years (2010-2016)."""
+    hud = pd.read_excel(path, dtype=str)
+    hud.columns = hud.columns.str.lower()  # header case differs by year (2019, 2020, 2022-2024 are upper case)
+    hud["zip5"] = normalize_zip5(hud["zip"])
+    hud["county"] = hud["county"].astype("string").str.zfill(5)
+    ratios = ["tot_ratio", "res_ratio", "bus_ratio", "oth_ratio"]
+    for c in ratios:
+        hud[c] = pd.to_numeric(hud[c], errors="coerce")
+    hud["hud_ratio_score"] = hud["tot_ratio"].fillna(hud["res_ratio"]).fillna(hud["bus_ratio"]).fillna(hud["oth_ratio"]).fillna(0)
+    n_counties = hud.groupby("zip5")["county"].nunique().rename("hud_n_counties")
+    top = hud.sort_values(["zip5", "hud_ratio_score", "county"], ascending=[True, False, True]).drop_duplicates("zip5")
+    top = top.merge(n_counties, on="zip5")
+    return top[["zip5", "county", "hud_ratio_score", "hud_n_counties"]]
+
+
+CT_PLANNING_REGION_FROM = 2023    # the rural key (and CHR) use Connecticut's 8 old counties through 2022 and the 9 planning regions (09110-09190) from 2023
+
+
+def harmonise_ct_county_era(df, years):
+    """Give every Connecticut plant-year a county code from the same geography the rural key uses that year (D-83).
+
+    Years up to 2022: old county (09001-09015). Years from 2023: planning region (09110-09190). A plant-year whose code is from the other
+    geography (about 500 carried planning-region codes back from the prior run) is reassigned, in this order:
+      1. HUD ZIP-County December file of that year (2010 file for 2007-09; 2024 file for 2025), keeping only codes of the right geography,
+         ZIP -> county with the largest tot_ratio (same rule as hud_top_county_by_zip);
+      2. the same establishment's code in the nearest other year of the same geography;
+      3. otherwise blank (counted). Old codes are kept in fips_code_before_ct_era; rows already right are untouched. Row count never changes."""
+    df = df.copy()
+    yr = pd.Series(pd.to_numeric(years, errors="coerce").to_numpy(), index=df.index)
+    code = df["fips_code"].astype("string").str.zfill(5)
+    is_ct = code.str[:2].eq("09")
+    want_new = yr >= CT_PLANNING_REGION_FROM
+    bad = is_ct & ((code >= "09100") != want_new)
+    df["fips_code_before_ct_era"] = code.where(bad)
+    print(f"Connecticut plant-years with a code: {int(is_ct.sum())} | from the wrong geography for the year: {int(bad.sum())}")
+    if not bad.any():
+        return df
+    files = {f.lower(): os.path.join(HUD_ZIP_COUNTY_DIR, f) for f in os.listdir(HUD_ZIP_COUNTY_DIR)}
+    zips = normalize_zip5(df["zip"].astype("string").str.extract(r"(\d+)")[0].str.zfill(5))   # some years store 06512 as 6512
+    new_code = pd.Series(pd.NA, index=df.index, dtype="string")
+    how = pd.Series(pd.NA, index=df.index, dtype="string")
+    for y in sorted(yr[bad].dropna().astype(int).unique()):
+        used = min(max(y, 2010), 2022) if y < CT_PLANNING_REGION_FROM else min(y, 2024)
+        path = files.get(f"zip_county_{HUD_QUARTER_MONTH}{used}.xlsx")
+        if path is None:
+            continue
+        h = pd.read_excel(path, dtype=str)
+        h.columns = h.columns.str.lower()
+        h["county"] = h["county"].astype("string").str.zfill(5)
+        h = h[h["county"].str[:2].eq("09") & ((h["county"] >= "09100") == (y >= CT_PLANNING_REGION_FROM))].copy()
+        h["zip5"] = normalize_zip5(h["zip"])
+        h["score"] = pd.to_numeric(h["tot_ratio"], errors="coerce").fillna(pd.to_numeric(h["res_ratio"], errors="coerce")).fillna(0)
+        lookup = h.sort_values(["zip5", "score", "county"], ascending=[True, False, True]).drop_duplicates("zip5").set_index("zip5")["county"]
+        m = bad & yr.eq(y)
+        hit = zips[m].map(lookup).astype("string")
+        new_code[hit.index] = hit
+    how[new_code.notna()] = "ct_era_hud_zip"
+    plant = df["est_key"] if "est_key" in df.columns else df["establishment_number"]     # est_key exists only after directory-years
+    good = pd.DataFrame({"k": plant, "y": yr, "c": code})[is_ct & ~bad]     # right-geography codes by plant, for the fallback
+    for i in df.index[bad & new_code.isna()]:
+        g = good[(good["k"] == plant[i]) & ((good["c"] >= "09100") == bool(want_new[i]))]
+        if len(g):
+            new_code[i] = g.loc[(g["y"] - yr[i]).abs().idxmin(), "c"]
+            how[i] = "ct_era_est_history"
+    df.loc[bad, "fips_code"] = new_code[bad]
+    df.loc[bad, "fips_fill_method"] = how[bad].fillna("ct_era_unresolved")
+    print(f"  reassigned by HUD ZIP: {int((how == 'ct_era_hud_zip').sum())} | by establishment history: {int((how == 'ct_era_est_history').sum())} | left blank: {int((bad & new_code.isna()).sum())}")
+    return df
+
+
+def section_hud_lookup():
+    """ZIP-year -> county lookup from the local HUD crosswalk workbooks, in the format section fills reads (HUD_LOOKUP).
+
+    Rule: for each FSIS year, the December file of that year (HUD_STAND_IN for years without one); each ZIP maps to the county holding the
+    largest share of its addresses (tot_ratio, then res_ratio, bus_ratio, oth_ratio when blank). hud_n_counties and hud_ratio_score are kept so
+    split ZIPs can be inspected; the rule does not use them. Only ZIPs that appear in the FSIS interim file for that year are written."""
+    src_interim = newest(diagnostic_dir, INTERIM_SRC)
+    if src_interim is None:
+        raise FileNotFoundError("Interim file with prior-run codes not found (run section size-panel first).")
+    if not os.path.isdir(HUD_ZIP_COUNTY_DIR):
+        raise FileNotFoundError(f"HUD ZIP-County folder not found: {HUD_ZIP_COUNTY_DIR}")
+    interim = pd.read_csv(src_interim, dtype=str, low_memory=False, usecols=["year", "zip", "state"])
+    interim["zip5"] = normalize_zip5(interim["zip"])
+    interim = interim.dropna(subset=["year", "zip5"])
+    files = {f.lower(): os.path.join(HUD_ZIP_COUNTY_DIR, f) for f in os.listdir(HUD_ZIP_COUNTY_DIR)}
+
+    pieces, metrics = [], []
+    for year, zips in interim.groupby("year"):
+        year = int(year)
+        used = HUD_STAND_IN.get(year, year)
+        path = files.get(f"zip_county_{HUD_QUARTER_MONTH}{used}.xlsx")
+        if path is None:
+            print(f"  {year}: no HUD file for December {used}; year skipped")
+            continue
+        top = hud_top_county_by_zip(path)
+        zlist = zips[["zip5", "state"]].drop_duplicates("zip5")
+        out = zlist.merge(top[["zip5", "county", "hud_ratio_score", "hud_n_counties"]], on="zip5", how="left")
+        out = out.rename(columns={"county": "fips_code_from_hud"})
+        out["year"] = str(year)
+        out["hud_lookup_method"] = "local_xlsx_top_tot_ratio"
+        out["query_year_used"] = used
+        out["query_quarter_used"] = 4
+        out["hud_year_status"] = "ok" if used == year else f"stand_in_dec_{used}"
+        pieces.append(out)
+        metrics.append({"year": year, "hud_file_year": used, "fsis_zips": len(out), "zips_with_county": int(out["fips_code_from_hud"].notna().sum()),
+                        "zips_without_county": int(out["fips_code_from_hud"].isna().sum()),
+                        "zips_split_across_counties": int((out["hud_n_counties"] > 1).sum()),
+                        "zips_top_share_below_half": int((out["hud_ratio_score"] < 0.5).sum())})
+    lookup = pd.concat(pieces, ignore_index=True)
+    cols = ["year", "zip5", "state", "fips_code_from_hud", "hud_ratio_score", "hud_n_counties", "hud_lookup_method",
+            "query_year_used", "query_quarter_used", "hud_year_status"]
+    assert not lookup.duplicated(["year", "zip5"]).any(), "lookup is not unique on (year, zip5)"
+    out_path = os.path.join(qa_dir, f"{today_str}_fsis_zip_year_fips_lookup_from_hud_bulk.csv")
+    lookup[cols].to_csv(out_path, index=False)
+    met = pd.DataFrame(metrics)
+    met_path = os.path.join(qa_dir, f"{today_str}_fsis_hud_local_lookup_metrics.csv")
+    met.to_csv(met_path, index=False)
+    print(met.to_string(index=False))
+    print("Saved:", out_path, "| rows:", len(lookup))
+    print("Saved:", met_path)
+
+
 def section_fills(args):
     src_interim = newest(diagnostic_dir, INTERIM_SRC)
     src_county = newest(diagnostic_dir, COUNTY_SRC)
     src_fips_key = newest(clean_dir, FIPS_KEY)
-    src_manual_zip = newest(qa_dir, MANUAL_ZIP)
     src_hud_lookup = newest(qa_dir, HUD_LOOKUP)
     src_manual_county = newest(qa_dir, MANUAL_COUNTY)
     for label, path in (("interim file with prior-run codes (section size-panel output)", src_interim), ("fips_full key (script0a output)", src_fips_key)):
         if path is None:
             raise FileNotFoundError(f"Required input not found: {label}")
-    if args.require_manual_zip and src_manual_zip is None:
-        raise FileNotFoundError("Manual ZIP workbook not found in qa-fsis folder.")
+    if src_hud_lookup is None:
+        raise FileNotFoundError("HUD ZIP-year lookup not found in qa-fsis folder (run section hud-lookup first).")
     if args.require_manual_county and src_manual_county is None:
         raise FileNotFoundError("Manual county-label template not found in qa-fsis folder.")
 
     print("Interim source:", src_interim)
     print("County source (QA only):", src_county)
     print("FIPS key:", src_fips_key)
-    print("Manual ZIP workbook:", src_manual_zip)
     print("HUD zip-year lookup:", src_hud_lookup)
     print("Manual county-label template:", src_manual_county)
 
@@ -2278,14 +2315,7 @@ def section_fills(args):
     out = pd.read_csv(src_interim, dtype=str, low_memory=False)
     n_input = len(out)
 
-    if not args.skip_manual_zip and src_manual_zip is not None:
-        out, qa = step_manual_zip(out, src_manual_zip, src_county)
-        qa_files.update(qa)
-        out = as_read_back(out)
-    else:
-        print("Step 1 skipped (manual ZIP fill)")
-
-    out, qa = step_deterministic(out, src_fips_key, src_manual_zip, src_hud_lookup)
+    out, qa = step_deterministic(out, src_fips_key, src_hud_lookup)
     qa_files.update(qa)
 
     if not args.skip_manual_county and src_manual_county is not None:
@@ -2295,6 +2325,7 @@ def section_fills(args):
     else:
         print("Step 3 skipped (manual county-label fill)")
 
+    out = harmonise_ct_county_era(out, out["year"])      # D-83: Connecticut codes in the key's geography for the year
     county_after = build_county_summary(out)
     interim_out = os.path.join(diagnostic_dir, f"{today_str}_fsis_establishment_year_fips_size_type_interim_filled.csv")
     county_out = os.path.join(clean_dir, f"{today_str}_fsis_county_year_fips_est_size_type_summary_filled.csv")
@@ -2311,19 +2342,484 @@ def section_fills(args):
 
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Section directory-years (D-80): one FSIS establishment-year table 2007-2025 and a county-year activity summary
+# ---------------------------------------------------------------------------------------------------------------------
+MPI_DIR_ROOT = os.path.join(db_data, "raw", "fsis", "_CY 2006-2025_MPI Directories (Protected)")   # one folder per calendar year, monthly files
+DIRECTORY_YEARS = range(2007, 2017)         # 2006 is PDF only; 2017-2025 come from the interim_filled file (demographic + MPI files)
+INTERIM_FILLED_SRC = DATED + r"fsis_establishment_year_fips_size_type_interim_filled\.csv$"
+SNAPSHOT_TARGET = (10, 1)                   # one file per year nearest 1 October, as in D-74 (ties go to the later date)
+SNAPSHOT_MAX_GAP_DAYS = 45
+SNAPSHOT_MONTH_OVERRIDE = {2012: 9}         # October 2012 lists about 650 fewer plants than September 2012 and October 2013: September is used (D-80)
+SPECIES_SPLIT_FROM_YEAR = 2016              # "Meat Slaughter" / "Poultry Slaughter" wording exists only from the 2016 directory on
+EST_TYPE_ORDER = "MPVIG"                    # meat, poultry, voluntary, import, grant-type numbers; anything else is 'X'
+ACTIVITY_NAMES = ["slaughter", "processing", "both", "slaughter_only", "processing_only", "meat_slaughter", "poultry_slaughter", "other"]
+
+
+def canonical_est_number(raw):
+    """One spelling of an FSIS establishment number, so that 2007-2025 files can be matched.
+
+    Each number is a list of typed parts joined by '-' or '+': 'M19821-P19821' (2011-2015), 'M19821+P19821' (2016 on), '19821-P19821' (2007-2010:
+    a bare number is the meat number), '13561  M-13561  P' (2011 files: type letter after the digits), 'P6714-6714' (poultry number first).
+    Output: parts as TYPE+digits, leading zeros dropped, ordered M, P, V, I, G, joined by '+' (e.g. 'M19821+P19821'). Unreadable parts keep type X."""
+    if raw is None or pd.isna(raw):
+        return pd.NA
+    s = str(raw).strip().upper()
+    if not s:
+        return pd.NA
+    tokens = set()
+    for part in re.split(r"[-+]", s):
+        part = part.strip()
+        if not part:
+            continue
+        m = re.fullmatch(r"([MPVIG])\s*(\d+\w*)", part)
+        if m:
+            typ, num = m.group(1), m.group(2)
+        else:
+            m = re.fullmatch(r"(\d+\w*?)\s+([MPVIG])", part)
+            if m:
+                num, typ = m.group(1), m.group(2)
+            else:
+                m = re.fullmatch(r"(\d+\w*)", re.sub(r"\s+", "", part))
+                typ, num = ("M", m.group(1)) if m else ("X", re.sub(r"\s+", "", part))
+        tokens.add(typ + re.sub(r"^0+(?=\d)", "", re.sub(r"\s+", "", num)))
+    order = lambda t: (EST_TYPE_ORDER.find(t[0]) if t[0] in EST_TYPE_ORDER else 9, t[1:])
+    return "+".join(sorted(tokens, key=order)) if tokens else pd.NA
+
+
+def _header_key(value):
+    return re.sub(r"[^a-z0-9]", "", str(value).lower())
+
+
+def _clean_whitespace(text):
+    return re.sub(r"\s+", " ", str(text)).strip()
+
+
+def _parse_grant_date(series):
+    """Grant date as ISO text: Excel serial numbers (2007-2010 files) or date strings (2011 on)."""
+    s = series.astype("string").str.strip()
+    serial = s.str.fullmatch(r"\d+(\.0)?").fillna(False).astype(bool)
+    days = pd.to_numeric(s.where(serial), errors="coerce")
+    days = days.where(days.between(1, 80000))      # a serial outside 1900-2118 is a typo in the file: left missing, not guessed
+    from_serial = pd.Timestamp("1899-12-30") + pd.to_timedelta(days, unit="D")
+    from_text = pd.to_datetime(s.where(~serial), errors="coerce")
+    return from_serial.fillna(from_text).dt.strftime("%Y-%m-%d").astype("string")
+
+
+def list_directory_snapshots():
+    """The directory file nearest 1 October for each year 2007-2016 (xls and xlsx only; the PDFs are not read).
+
+    Month comes from the '(MM)' prefix of the file name; a month-only file is dated the 15th (as for the demographic files in section extract)."""
+    rows = []
+    for year in DIRECTORY_YEARS:
+        folder = [d for d in os.listdir(MPI_DIR_ROOT) if d.startswith(f"_CY {year}")]
+        if len(folder) != 1:
+            raise FileNotFoundError(f"expected one folder for {year} under the MPI directory root, found {folder}")
+        for name in sorted(os.listdir(os.path.join(MPI_DIR_ROOT, folder[0]))):
+            m = re.match(r"\((\d{2})\)", name)
+            if m and name.lower().endswith((".xls", ".xlsx")):
+                rows.append({"year": year, "month": int(m.group(1)), "file": name, "path": os.path.join(MPI_DIR_ROOT, folder[0], name)})
+    files = pd.DataFrame(rows)
+    files["ref_date"] = pd.to_datetime(dict(year=files["year"], month=files["month"], day=15))
+    files["target_date"] = pd.to_datetime(dict(year=files["year"], month=SNAPSHOT_TARGET[0], day=SNAPSHOT_TARGET[1]))
+    files["gap_days"] = (files["ref_date"] - files["target_date"]).abs().dt.days
+    files = files.loc[files["gap_days"] <= SNAPSHOT_MAX_GAP_DAYS]
+    for y, mo in SNAPSHOT_MONTH_OVERRIDE.items():
+        files = files.loc[(files["year"] != y) | (files["month"] == mo)]
+    files = files.sort_values(["year", "gap_days", "ref_date", "path"], ascending=[True, True, False, True])
+    chosen = files.drop_duplicates("year", keep="first").sort_values("year").reset_index(drop=True)
+    assert list(chosen["year"]) == list(DIRECTORY_YEARS), "a year has no directory file within the snapshot window"
+    return chosen
+
+
+def read_directory_snapshot(path):
+    """One directory workbook -> one row per plant: est_number_raw, state, city, zip, grant_date, activities_text, n_directory_rows.
+
+    Two layouts. Tidy (2011 on): EstNumber, Street, City, State, Zip, GrantDate, Activities. Old (2007-2010): Establishment Number, location,
+    GrantDate, Text28 = 'City, ST ZIP', Text35 = activities. In both, a row with a blank number continues the plant above it (extra activities
+    or DBAs), so its activity text is joined to that plant's. Names, street addresses and phone numbers are not read into the output."""
+    raw = pd.read_excel(path, header=None, dtype=str)
+    header_row = next((i for i in range(min(15, len(raw))) if {_header_key(v) for v in raw.iloc[i].dropna()} & {"estnumber", "establishmentnumber"}), None)
+    if header_row is None:
+        raise ValueError(f"no header row with an establishment number column in {os.path.basename(path)}")
+    keys = [_header_key(v) if pd.notna(v) else f"col{j}" for j, v in enumerate(raw.iloc[header_row])]
+    df = raw.iloc[header_row + 1:].copy()
+    df.columns = keys
+    number_col = "estnumber" if "estnumber" in keys else "establishmentnumber"
+    if "text28" in keys:
+        layout = "old"
+        place = df["text28"].astype("string").str.extract(r"^\s*(.*?),\s*([A-Za-z]{2})\s+(\d{5})(?:-?\d{4})?\s*$")
+        city, state, zipcode, activities = place[0], place[1], place[2], df["text35"]
+    else:
+        layout = "tidy"
+        city, state, zipcode, activities = df["city"], df["state"], df["zip"], df["activities"]
+    number = df[number_col].astype("string").str.strip().replace("", pd.NA)
+    group = number.notna().cumsum()
+    work = pd.DataFrame({"group": group, "number": number, "city": city, "state": state, "zip": zipcode,
+                         "grant": df["grantdate"], "act": activities.astype("string")})
+    work = work.loc[work["group"] > 0]
+    work["act"] = work["act"].map(lambda t: _clean_whitespace(t) if pd.notna(t) else pd.NA)
+    out = work.groupby("group").agg(
+        est_number_raw=("number", "first"), city=("city", "first"), state=("state", "first"), zip=("zip", "first"), grant=("grant", "first"),
+        activities_text=("act", lambda s: "; ".join(dict.fromkeys(s.dropna())) or pd.NA), n_directory_rows=("number", "size"),
+    ).reset_index(drop=True)
+    out["grant_date"] = _parse_grant_date(out.pop("grant"))
+    out["state"] = out["state"].astype("string").str.upper().str.strip()
+    out["city"] = out["city"].astype("string").str.strip()
+    # 2011-2015 files store ZIPs as numbers, so New England, New Jersey and Puerto Rico ZIPs lost their leading zeros (3-4 digits): restore them
+    z = out["zip"].astype("string").str.strip()
+    out["zip"] = z.where(~z.str.fullmatch(r"\d{3,4}").fillna(False).astype(bool), z.str.zfill(5))
+    out["zip"] = out["zip"].where(~out["zip"].str.fullmatch(r"\d{8}").fillna(False).astype(bool), out["zip"].str.zfill(9))
+    out["layout"] = layout
+    return out
+
+
+def build_est_key_maps(interim):
+    """Number -> establishment id maps from the 2017-2025 rows (only unique, unambiguous links are kept).
+
+    num2id: canonical number -> id; token2id: single typed part (e.g. 'M19821') -> id."""
+    pairs = pd.DataFrame({"canon": interim["establishment_number"].map(canonical_est_number), "id": interim["establishment_id"]}).dropna().drop_duplicates()
+    n_ids = pairs.groupby("canon")["id"].nunique()
+    num2id = pairs[pairs["canon"].isin(n_ids[n_ids == 1].index)].set_index("canon")["id"].to_dict()
+    tok = pairs.assign(token=pairs["canon"].str.split("+")).explode("token")[["token", "id"]].drop_duplicates()
+    n_tok = tok.groupby("token")["id"].nunique()
+    token2id = tok[tok["token"].isin(n_tok[n_tok == 1].index)].set_index("token")["id"].to_dict()
+    return num2id, token2id
+
+
+def assign_est_keys(canon, num2id, token2id):
+    """est_key, establishment_id and key_source for canonical directory numbers.
+
+    The 2017+ key is 'ID:<establishment_id>'. A directory number gets that key if (1) the whole canonical number belongs to exactly one id in
+    2017-2025 ('id_number_exact'), else (2) all of its typed parts that are known point to the same single id ('id_token': the plant changed
+    its numbers, e.g. added a poultry number). Otherwise the key is 'NUM:<canonical number>' (plant not in 2017-2025, or links conflict)."""
+    keys, ids, src = [], [], []
+    for c in canon:
+        if pd.isna(c):
+            keys.append(pd.NA); ids.append(pd.NA); src.append("no_number")
+        elif c in num2id:
+            keys.append("ID:" + num2id[c]); ids.append(num2id[c]); src.append("id_number_exact")
+        else:
+            hit = {token2id[t] for t in c.split("+") if t in token2id}
+            if len(hit) == 1:
+                i = hit.pop(); keys.append("ID:" + i); ids.append(i); src.append("id_token")
+            else:
+                keys.append("NUM:" + c); ids.append(pd.NA); src.append("num_conflicting_ids" if len(hit) > 1 else "num_not_in_2017_2025")
+    return pd.DataFrame({"est_key": keys, "establishment_id": ids, "key_source": src}, index=canon.index)
+
+
+def add_activity_flags(df, year_col="year_num"):
+    """act_* flags from the Activities text only (one definition for every year; D-80).
+
+    Text is lower-cased with whitespace collapsed first (2017+ cells contain line breaks). A blank text gives missing flags, not zero.
+    act_meat_slaughter / act_poultry_slaughter are missing before 2016: the 2007-2015 directories say only 'Slaughter'."""
+    t = df["activities_text"].astype("string").map(lambda x: _clean_whitespace(x).lower() if pd.notna(x) else pd.NA).astype("string")
+    known = t.notna()
+    has = lambda word: t.str.contains(word, regex=False).fillna(False).astype(bool)
+    slaughter, processing = has("slaughter"), has("processing")
+    flags = {"slaughter": slaughter, "processing": processing, "both": slaughter & processing,
+             "slaughter_only": slaughter & ~processing, "processing_only": processing & ~slaughter,
+             "meat_slaughter": has("meat slaughter"), "poultry_slaughter": has("poultry slaughter"), "other": ~slaughter & ~processing}
+    species_known = known & (pd.to_numeric(df[year_col]) >= SPECIES_SPLIT_FROM_YEAR)
+    out = df.copy()
+    for name in ACTIVITY_NAMES:
+        ok = species_known if name in ("meat_slaughter", "poultry_slaughter") else known
+        out[f"act_{name}"] = flags[name].astype(int).where(ok, pd.NA).astype("Int64")
+    return out
+
+
+def fill_pre2017_county_codes(w, hud_tops):
+    """County codes for directory-only plant-years (year < 2017), in the order of D-80; returns the table and the rows filled per step.
+
+    1 own code: the same plant's code in its nearest 2017+ year;  2 HUD: the December crosswalk of the same year, 2010-2016 only
+    (no workbook exists for 2007-2009);  3 own code again, now also from years just coded by HUD;  4 the one county of the plant's
+    city and state among all coded rows. Every step goes through apply_fill (state-prefix guard) and fills blank rows only."""
+    w = w.copy()
+    pre = w["year_num"] < 2017
+    steps = {}
+
+    # 1) own code in the nearest 2017+ year that has one (the earliest, since every candidate row is later than 2016)
+    post = w.loc[~pre & w["fips_code"].notna()].sort_values("year_num").drop_duplicates("est_key").set_index("est_key")
+    w["cand_own"] = w["est_key"].map(post["fips_code"]).where(pre)
+    w["cand_own_year"] = w["est_key"].map(post["year_num"]).where(pre)
+    steps["id_nearest_year_fips"] = apply_fill(w, "cand_own", "id_nearest_year_fips", "f1")
+    w.loc[w["f1"].eq(1), "fips_fill_from_year"] = w.loc[w["f1"].eq(1), "cand_own_year"]
+
+    # 2) HUD ZIP-county, December file of the plant's year
+    w["cand_hud"] = pd.NA
+    for yr, top in hud_tops.items():
+        rows = w["year_num"].eq(yr)
+        w.loc[rows, "cand_hud"] = w.loc[rows, "zip5"].map(top.set_index("zip5")["county"])
+    steps["hud_zip_year"] = apply_fill(w, "cand_hud", "hud_zip_year", "f2")
+
+    # 3) own code, nearest year with a code from any source (picks up HUD-coded years of the same plant)
+    have = w.loc[w["fips_code"].notna(), ["est_key", "year_num", "fips_code"]].rename(columns={"year_num": "yr_other", "fips_code": "cand"})
+    need = w.loc[pre & w["fips_code"].isna(), ["est_key", "year_num"]].reset_index().merge(have, on="est_key", how="inner")
+    need["gap"] = (need["year_num"] - need["yr_other"]).abs()
+    need = need.sort_values(["index", "gap", "yr_other"], ascending=[True, True, False]).drop_duplicates("index").set_index("index")
+    w["cand_hist"] = need["cand"].reindex(w.index)
+    w["cand_hist_year"] = need["yr_other"].reindex(w.index)
+    steps["id_nearest_year_fips_after_hud"] = apply_fill(w, "cand_hist", "id_nearest_year_fips_after_hud", "f3")
+    w.loc[w["f3"].eq(1), "fips_fill_from_year"] = w.loc[w["f3"].eq(1), "cand_hist_year"]
+
+    # 4) city and state that map to exactly one county among rows already coded (state prefix must agree)
+    ok = w["fips_code"].notna() & w["state_code"].notna() & w["city_u"].notna() & w["fips_code"].str[:2].eq(w["state_code"])
+    cs = w.loc[ok, ["state_u", "city_u", "fips_code"]].drop_duplicates()
+    n_cs = cs.groupby(["state_u", "city_u"])["fips_code"].transform("nunique")
+    cs = cs[n_cs == 1].drop_duplicates(["state_u", "city_u"]).rename(columns={"fips_code": "cand_city"})
+    w = w.merge(cs, on=["state_u", "city_u"], how="left").set_axis(w.index)
+    w["cand_city"] = w["cand_city"].where(pre)      # directory-only rows only: 2017-2025 rows are never touched here
+    steps["city_state_unique"] = apply_fill(w, "cand_city", "city_state_unique", "f4")
+    return w, steps
+
+
+RURAL_KEY_SRC = r"^(\d{4}-\d{2}-\d{2})[_-]rural-key\.csv$"   # this file is dated with a hyphen, unlike the others
+
+
+def flag_large_metro(df, county_col, year_col):
+    """Flag, before the script0f merge, which rows fall in a large metro county (the rows script0f's rural-key filter drops).
+    Rule copied from script0a-identifiers.py: NCHS urban-rural code 1 (large central metro) or 2 (large fringe metro) -> non_large_metro = 0, else 1.
+    The code is read from the rural-key file; the rule is re-applied here and asserted equal to that file's own flag. Nothing is dropped.
+    Adds nchs_code and non_large_metro; both are blank where the county-year has no row in the key (territories, years after 2023, some Connecticut codes)."""
+    df = df.drop(columns=["nchs_code", "non_large_metro"], errors="ignore")   # idempotent: a re-flag replaces the old flag
+    path = newest(clean_dir, RURAL_KEY_SRC)
+    assert path, "rural-key file not found in clean/"
+    key = pd.read_csv(path, dtype={"fips_generated": "string"}, usecols=["fips_generated", "year", "nchs_code", "non_large_metro"])
+    key = key.rename(columns={"fips_generated": "_fips", "year": "_year"})
+    assert not key.duplicated(["_fips", "_year"]).any(), "duplicate (fips, year) in the rural key"
+    rule = (~key["nchs_code"].isin([1, 2])).astype("Int64").where(key["nchs_code"].notna())
+    assert (rule.dropna() == key.loc[rule.notna(), "non_large_metro"]).all(), "script0a's rule disagrees with the key file's flag"
+    df = df.assign(**{year_col: pd.to_numeric(df[year_col], errors="coerce").astype("Int64")})   # years can arrive as text from the QA tables
+    key["_year"] = key["_year"].astype("Int64")
+    out = df.merge(key[["_fips", "_year", "nchs_code"]].assign(non_large_metro=rule), left_on=[county_col, year_col], right_on=["_fips", "_year"], how="left")
+    assert len(out) == len(df), "the rural key changed the row count"
+    return out.drop(columns=["_fips", "_year"])
+
+
+def section_directory_years():
+    """One establishment-year table 2007-2025 (plants followed by one key) and the county-year activity summary (decision D-80).
+
+    2007-2016: one directory snapshot per year (nearest 1 October), activities text only. 2017-2025: the interim_filled file, all columns
+    unchanged. Plants are linked across the 2016/2017 break through their establishment numbers (assign_est_keys). Outputs:
+      clean/diagnostic/<date>_fsis_establishment_year_2007_2025.csv      establishment-year table, all years
+      clean/<date>_fsis_county_year_activity_dummies_2007_2025.csv       county-year n_ and any_ for each act_ flag (script0f can merge on fips, year)
+      qa-fsis/<date>_fsis_directory_years_*.csv                          snapshots, key matches, per-year coverage, year-to-year continuity"""
+    src = newest(diagnostic_dir, INTERIM_FILLED_SRC)
+    if src is None:
+        raise FileNotFoundError("interim_filled file not found (run sections size-panel and fills first).")
+    if not os.path.isdir(MPI_DIR_ROOT):
+        raise FileNotFoundError(f"MPI directory folder not found: {MPI_DIR_ROOT}")
+    print("Interim (2017-2025) source:", src)
+    interim = pd.read_csv(src, dtype=str, low_memory=False)
+    n_interim = len(interim)
+
+    # --- 2007-2016: read one snapshot per year and attach the establishment key -------------------------------------------------
+    snapshots = list_directory_snapshots()
+    print(snapshots[["year", "month", "gap_days"]].assign(file_ext=snapshots["file"].str.extract(r"(\.\w+)$", expand=False)).to_string(index=False))
+    num2id, token2id = build_est_key_maps(interim)
+    pieces, qa_snap = [], []
+    for rec in snapshots.itertuples():
+        d = read_directory_snapshot(rec.path)
+        d["est_number_canon"] = d["est_number_raw"].map(canonical_est_number)
+        d = pd.concat([d, assign_est_keys(d["est_number_canon"], num2id, token2id)], axis=1)
+        n_rows, layout = len(d), d["layout"].iloc[0]
+        # a plant can appear on several directory rows (two numbers of one id, or one id reached through two parts): one row per plant-year
+        d = d.sort_values(["est_key", "est_number_canon"]).groupby("est_key", as_index=False).agg(
+            establishment_id=("establishment_id", "first"), key_source=("key_source", "first"), est_number_raw=("est_number_raw", "first"),
+            est_number_canon=("est_number_canon", "first"), state=("state", "first"), city=("city", "first"), zip=("zip", "first"),
+            grant_date=("grant_date", "min"), n_directory_rows=("n_directory_rows", "sum"),
+            activities_text=("activities_text", lambda s: "; ".join(dict.fromkeys(x for t in s.dropna() for x in t.split("; "))) or pd.NA))
+        d["year"] = str(rec.year)
+        d["snapshot_file"] = rec.file
+        pieces.append(d)
+        by_src = d["key_source"].value_counts()
+        qa_snap.append({"year": rec.year, "file": rec.file, "month": rec.month, "gap_days_to_1_oct": rec.gap_days, "layout": layout,
+                        "plants_listed": n_rows, "plants_after_key_collapse": len(d),
+                        **{f"key_{k}": int(by_src.get(k, 0)) for k in ["id_number_exact", "id_token", "num_not_in_2017_2025", "num_conflicting_ids"]}})
+    pre = pd.concat(pieces, ignore_index=True)
+    qa_snap = pd.DataFrame(qa_snap)
+    assert pre["est_key"].notna().all(), "a directory row has no establishment number"
+    assert not pre.duplicated(["est_key", "year"]).any()
+
+    # --- combine with 2017-2025 and compute the activity flags with one definition --------------------------------------------
+    pre["source_table"] = "mpi_directory_snapshot"
+    interim["source_table"] = "interim_filled_2017_2025"
+    interim["est_number_canon"] = interim["establishment_number"].map(canonical_est_number)
+    interim["key_source"] = "interim_filled"
+    interim["grant_date"] = pd.NA
+    comb = pd.concat([pre, interim], ignore_index=True, sort=False)
+    comb["year_num"] = comb["year"].astype(int)
+    comb = add_activity_flags(comb)
+
+    # --- county codes for the directory-only years -------------------------------------------------------------------------------
+    # helper columns are computed for the directory rows only; the 2017-2025 rows keep the values they were read with
+    is_pre = comb["year_num"] < 2017
+    comb.loc[is_pre, "zip5"] = normalize_zip5(comb.loc[is_pre, "zip"])
+    comb.loc[is_pre, "state_u"] = normalize_text_upper(comb.loc[is_pre, "state"])
+    comb.loc[is_pre, "city_u"] = normalize_text_upper(comb.loc[is_pre, "city"])
+    comb.loc[is_pre, "state_code"] = comb.loc[is_pre, "state_u"].map(STATE_ABBR_TO_FIPS2)
+    comb["fips_code"] = comb["fips_code"].astype("object")
+    comb["fips_fill_from_year"] = pd.NA
+    files = {f.lower(): os.path.join(HUD_ZIP_COUNTY_DIR, f) for f in os.listdir(HUD_ZIP_COUNTY_DIR)}
+    hud_tops = {}
+    for yr in DIRECTORY_YEARS:
+        path = files.get(f"zip_county_{HUD_QUARTER_MONTH}{yr}.xlsx")
+        if path is None:
+            print(f"  {yr}: no HUD December file; no HUD fill for this year (D-80)")
+        else:
+            hud_tops[yr] = hud_top_county_by_zip(path)
+    before = int(comb.loc[comb["year_num"] < 2017, "fips_code"].notna().sum())
+    comb, steps = fill_pre2017_county_codes(comb, hud_tops)
+    print("County codes already present on directory-only rows:", before, "| filled by step:", steps)
+    comb = comb.drop(columns=[c for c in comb.columns if c.startswith("cand_") or c in ("f1", "f2", "f3", "f4")])
+    assert int((comb["year_num"] >= 2017).sum()) == n_interim
+    post_rows = comb["year_num"] >= 2017        # the 2017-2025 county codes and fill methods must come back exactly as read
+    assert comb.loc[post_rows, "fips_code"].fillna("").tolist() == interim["fips_code"].fillna("").tolist(), "a 2017-2025 county code changed"
+    assert comb.loc[post_rows, "fips_fill_method"].fillna("").tolist() == interim["fips_fill_method"].fillna("").tolist(), "a 2017-2025 fill method changed"
+    comb = comb.sort_values(["est_key", "year_num"]).reset_index(drop=True)
+    comb = harmonise_ct_county_era(comb.drop(columns="fips_code_before_ct_era", errors="ignore"), comb["year_num"])   # D-83
+
+    # --- plant tracking columns ---------------------------------------------------------------------------------------------------
+    seen = comb.groupby("est_key")["year_num"].agg(first_year_seen="min", last_year_seen="max", n_years_seen="nunique")
+    comb = comb.join(seen, on="est_key")
+    present = set(zip(comb["est_key"], comb["year_num"]))
+    comb["gap_before_year"] = [int(fy < y and (k, y - 1) not in present) for k, y, fy in zip(comb["est_key"], comb["year_num"], comb["first_year_seen"])]
+    assert not comb.duplicated(["est_key", "year_num"]).any(), "duplicate (est_key, year)"
+
+    lead = ["est_key", "establishment_id", "establishment_number", "est_number_canon", "key_source", "year", "state", "city", "zip", "zip5", "fips_code",
+            "fips_fill_method", "fips_fill_from_year", "activities_text", "grant_date"] + [f"act_{n}" for n in ACTIVITY_NAMES] + \
+           ["first_year_seen", "last_year_seen", "n_years_seen", "gap_before_year", "source_table", "snapshot_file", "n_directory_rows"]
+    comb["establishment_number"] = comb["establishment_number"].fillna(comb["est_number_raw"])
+    est = comb[lead + [c for c in comb.columns if c not in lead and c not in ("year_num", "est_number_raw")]]
+    est = flag_large_metro(est, "fips_code", "year")
+    print("Plant-years by metro class (1 = not large metro, 0 = large metro, blank = no key row):", est["non_large_metro"].value_counts(dropna=False).to_dict())
+
+    # --- county-year summary ------------------------------------------------------------------------------------------------------
+    coded = comb.loc[comb["fips_code"].notna()].copy()
+    coded = coded.loc[coded["fips_code"].str[:2].isin(US_STATE_CODES)]       # D-76: territories stay out; D-79: plants without a county stay out
+    coded["act_missing"] = coded["act_slaughter"].isna().astype(int)
+    agg = {"n_sites": ("est_key", "nunique"), "n_activity_text_missing": ("act_missing", "sum")}
+    for n in ACTIVITY_NAMES:
+        agg[f"n_{n}"] = (f"act_{n}", lambda s: s.sum(min_count=1))
+    county = coded.groupby(["fips_code", "year_num"], as_index=False).agg(**agg).rename(columns={"fips_code": "fips", "year_num": "year"})
+    for n in ACTIVITY_NAMES:   # presence dummy: missing where the flag is undefined (species split before 2016; no plant with an activity text)
+        county[f"n_{n}"] = pd.to_numeric(county[f"n_{n}"], errors="coerce").astype("Int64")
+        county[f"any_{n}"] = (county[f"n_{n}"] > 0).astype("Int64")
+    county = county.sort_values(["fips", "year"]).reset_index(drop=True)
+    assert not county.duplicated(["fips", "year"]).any()
+    assert county["fips"].str[:2].isin(US_STATE_CODES).all(), "territory code in the county summary"
+    county = flag_large_metro(county, "fips", "year")
+
+    # --- QA tables ------------------------------------------------------------------------------------------------------------------
+    by_year = comb.groupby("year_num").agg(plants=("est_key", "size"), with_zip=("zip5", lambda s: int(s.notna().sum())),
+                                           with_county=("fips_code", lambda s: int(s.notna().sum())),
+                                           territory_plants=("state_code", lambda s: int((~s.isin(US_STATE_CODES) & s.notna()).sum())))
+    by_year["no_county"] = by_year["plants"] - by_year["with_county"]
+    territory = comb["state_code"].notna() & ~comb["state_code"].isin(US_STATE_CODES)
+    by_year["no_county_not_territory"] = comb.loc[comb["fips_code"].isna() & ~territory].groupby("year_num").size().reindex(by_year.index).fillna(0).astype(int)
+    methods = comb.assign(m=comb["fips_fill_method"].fillna("no_county")).pivot_table(index="year_num", columns="m", values="est_key", aggfunc="size", fill_value=0)
+    by_year = by_year.join(methods.add_prefix("method_")).reset_index().rename(columns={"year_num": "year"})
+    keys_by_year = comb.groupby("year_num")["est_key"].agg(set)
+    cont = []
+    for y in range(2007, 2025):
+        a, b = keys_by_year[y], keys_by_year[y + 1]
+        cont.append({"year_from": y, "year_to": y + 1, "plants_from": len(a), "plants_to": len(b), "matched": len(a & b),
+                     "share_from_found_in_to": round(len(a & b) / len(a), 4), "share_to_found_in_from": round(len(a & b) / len(b), 4)})
+    cont = pd.DataFrame(cont)
+    for name, table in {"snapshots_and_keys": qa_snap, "coverage_by_year": by_year, "continuity": cont}.items():
+        table.to_csv(os.path.join(qa_dir, f"{today_str}_fsis_directory_years_{name}.csv"), index=False)
+
+    est_out = os.path.join(diagnostic_dir, f"{today_str}_fsis_establishment_year_2007_2025.csv")
+    county_out = os.path.join(clean_dir, f"{today_str}_fsis_county_year_activity_dummies_2007_2025.csv")
+    est.to_csv(est_out, index=False)
+    county.to_csv(county_out, index=False)
+    print("\nPlants, county coverage and fill methods by year:\n", by_year.to_string(index=False))
+    print("\nContinuity between consecutive years:\n", cont.to_string(index=False))
+    print("\nSnapshots and key matches:\n", qa_snap.drop(columns=["file"]).to_string(index=False))
+    print("Saved:", est_out, "| rows:", len(est), "| plants:", est["est_key"].nunique())
+    print("Saved:", county_out, "| rows:", len(county))
+
+
+COUNTY_SIZE_SRC = DATED + r"fsis_county_year_fips_est_size_type_summary_filled\.csv$"
+COUNTY_ACT_SRC = DATED + r"fsis_county_year_activity_dummies_2007_2025\.csv$"
+
+
+def section_fsis_panel():
+    """One FSIS county-year file (the only FSIS file script0f merges), 2007-2025, keyed on (fips, year). Counties with no listed site stay absent.
+
+    Columns (site = a listed FSIS plant; D-82):
+      n_sites                       every listed site (one column, 2007-2025)
+      n_type_<t>, any_type_<t>      t in slaughter_only, processing_only, both, other: mutually exclusive activity boxes, every site in exactly one
+      n_type_primary_slaughter/_processing (+ any_type_...)   slaughter only plus "both" sites ranked as slaughter; processing only plus "both" ranked
+                                    as processing. "Other" counts in neither. A "both" site is always primary slaughter before 2017 and in
+                                    2017-2023 (volume codes cannot be compared); 2024+ uses the pound comparison (D-72, D-73).
+      n_type_missing                sites whose activity is unknown (blank Activities text, 2007-2016 only); n_type_* + n_type_missing = n_sites
+      n_slaughter_<g>, any_slaughter_<g>   g in cattle, hog, chicken, other_poultry, other_meat (2017+; a site can have several)
+      n_size_<activity>_<code or group>, any_size_...   size by activity: codes 1-5, missing, small/medium/large (2017+)
+    Activity boxes: 2017+ from the all-signals rule (D-74); 2007-2016 from the Activities text alone, because no other field exists (D-80).
+    Output: clean/<date>_fsis_county_year_sites_2007_2025.csv."""
+    size_path, act_path = newest(clean_dir, COUNTY_SIZE_SRC), newest(clean_dir, COUNTY_ACT_SRC)
+    assert size_path and act_path, "run sections fills and directory-years first"
+    size = pd.read_csv(size_path, dtype={"fips": "string"}, low_memory=False)
+    act = pd.read_csv(act_path, dtype={"fips": "string"}, low_memory=False)
+    for name, d in (("size file", size), ("activity file", act)):
+        assert not d.duplicated(["fips", "year"]).any(), f"duplicate (fips, year) in the {name}"
+    both = size[["fips", "year", "n_sites"]].merge(act[["fips", "year", "n_sites"]], on=["fips", "year"], how="inner", suffixes=("", "_act"))
+    n_diff = int((both["n_sites"] != both["n_sites_act"]).sum())
+    print(f"n_sites on the {len(both)} (fips, year) rows present in both files: {n_diff} differ")
+    assert n_diff == 0, "n_sites differs between the 2017+ size file and the 2007+ activity file"
+
+    # activity boxes: text-based for 2007-2016, all-signals rule for 2017+ (see docstring)
+    early = act.loc[act["year"] < 2017, ["fips", "year", "n_sites", "n_activity_text_missing", "n_slaughter_only", "n_processing_only", "n_both", "n_other"]].copy()
+    early = early.rename(columns={c: f"n_type_{c[2:]}" for c in ("n_slaughter_only", "n_processing_only", "n_both", "n_other")})
+    boxes = ["type_slaughter_only", "type_processing_only", "type_both", "type_other"]
+    for c in boxes:
+        early[f"n_{c}"] = early[f"n_{c}"].fillna(0)
+    early["n_type_missing"] = early["n_activity_text_missing"]
+    early["n_type_primary_slaughter"] = early["n_type_slaughter_only"] + early["n_type_both"]
+    early["n_type_primary_processing"] = early["n_type_processing_only"]
+    late = size.loc[size["year"] >= 2017].copy()
+    assert set(size["year"]) == set(range(2017, 2026)), "the size file should cover exactly 2017-2025"
+    late["n_type_missing"] = 0
+    keep_late = ["fips", "year", "n_sites", "n_type_missing", "n_type_slaughter_only", "n_type_processing_only", "n_type_both", "n_type_other",
+                 "n_type_primary_slaughter", "n_type_primary_processing"]
+    species = [f"n_slaughter_{g}" for g in ("cattle", "hog", "chicken", "other_poultry", "other_meat")]
+    sizes = [c for c in size.columns if c.startswith("n_size_")]
+    assert all(c in late.columns for c in species) and sizes, "species or size columns missing from the size file"
+    cols = keep_late + species + sizes
+    panel = pd.concat([early[keep_late], late[cols]], ignore_index=True)
+    type_cols = ["n_type_slaughter_only", "n_type_processing_only", "n_type_both", "n_type_other"]
+    assert (panel[type_cols].sum(axis=1) + panel["n_type_missing"] == panel["n_sites"]).all(), "activity boxes + missing do not add up to n_sites"
+    assert (panel["n_type_primary_slaughter"] + panel["n_type_primary_processing"] == panel[type_cols[:3]].sum(axis=1)).all(), "primary columns do not cover slaughter-only, processing-only and both"
+    for c in type_cols + ["n_type_primary_slaughter", "n_type_primary_processing"]:
+        panel[f"any_{c[2:]}"] = (panel[c] > 0).astype("Int64").where(panel["n_type_missing"] < panel["n_sites"])   # missing when no site in the county-year is classified
+    for c in panel.columns.difference(["fips", "year"]):
+        if not c.startswith("any_"):
+            panel[c] = pd.to_numeric(panel[c], errors="coerce").astype("Int64")
+    for c in species + sizes:   # 0/1 version of every species and size count; blank where the count is blank (before 2017)
+        panel[f"any_{c[2:]}"] = (panel[c] > 0).astype("Int64")
+    panel = panel.sort_values(["fips", "year"]).reset_index(drop=True)
+    assert not panel.duplicated(["fips", "year"]).any() and panel["fips"].str[:2].isin(US_STATE_CODES).all()
+    out = os.path.join(clean_dir, f"{today_str}_fsis_county_year_sites_2007_2025.csv")
+    panel.to_csv(out, index=False)
+    print("Read:", os.path.basename(size_path), "|", os.path.basename(act_path))
+    print("Saved:", out, "| rows:", len(panel), "| columns:", panel.shape[1], "| years:", int(panel["year"].min()), "-", int(panel["year"].max()))
+
+
 SECTIONS = {
     "extract": lambda args: section_extract(),
     "size-panel": lambda args: section_size_panel(),
+    "hud-lookup": lambda args: section_hud_lookup(),
     "fills": section_fills,
+    "directory-years": lambda args: section_directory_years(),
+    "fsis-panel": lambda args: section_fsis_panel(),
 }
 
 
 def main():
-    parser = argparse.ArgumentParser(description="FSIS build: extract, size-panel, fills.")
+    parser = argparse.ArgumentParser(description="FSIS build: extract, size-panel, hud-lookup, fills, directory-years, fsis-panel.")
     parser.add_argument("--only", nargs="+", choices=list(SECTIONS), help="run only these sections, in the order given")
-    parser.add_argument("--skip-manual-zip", action="store_true", help="fills: skip the manual ZIP fill; the deterministic step still uses the workbook if found.")
     parser.add_argument("--skip-manual-county", action="store_true", help="fills: skip the manual county-label fill.")
-    parser.add_argument("--require-manual-zip", action="store_true", help="fills: fail if the manual ZIP workbook is not found.")
     parser.add_argument("--require-manual-county", action="store_true", help="fills: fail if the manual county-label template is not found.")
     args = parser.parse_args()
     for name in (args.only or list(SECTIONS)):

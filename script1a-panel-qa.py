@@ -55,8 +55,8 @@ MENTAL_KEYWORDS = ("poor_mental_health_days", "frequent_mental_distress", "menta
 # mental_health_providers and excessive_drinking keep only their _per100k variants.
 CORE_MENTAL_OUTCOMES = ["poor_mental_health_days", "frequent_mental_distress_per100k", "mental_health_providers_per100k",
                         "excessive_drinking_per100k"]
-# n_unique_establishments_fsis is absent from panel.csv (FSIS-only panel); listed so the fill table shows the absence.
-CORE_CONTEXT_COLS = ["deaths_despair", "crude_rate_despair", "population", "n_unique_establishments_fsis"]
+# n_sites_fsis is absent from panel.csv (FSIS-only panel); listed so the fill table shows the absence.
+CORE_CONTEXT_COLS = ["deaths_despair", "crude_rate_despair", "population", "n_sites_fsis"]
 DUPLICATE_PAIRS = [("poor_mental_health_days", "poor_mental_health_days_raw_value_mh_mortality_fips_yr"),
                    ("frequent_mental_distress_per100k", "frequent_mental_distress_raw_value_mh_mortality_fips_yr")]
 COVERAGE_OUTCOMES = {
@@ -68,7 +68,7 @@ COVERAGE_OUTCOMES = {
     "Aggravated Assault (UCR)": "aggravated_assault_crime",
     "Deaths of Despair Crude Rate (CDC)": "crude_rate_despair",
     "CAFO Total Ops": "cafo_total_ops_all_animals",
-    "FSIS Establishments": "n_unique_establishments_fsis",
+    "FSIS Establishments": "n_sites_fsis",
     "County Population": "population",
 }
 HIST_OUTCOMES = {  # label -> (column, x-axis label with unit)
@@ -89,9 +89,8 @@ CAFO_CORR_COLS = ["cafo_cattle_small", "cafo_cattle_medium", "cafo_cattle_large"
                   "cafo_total_ops_all_animals", "cafo_total_ops_chickens"]
 MENTAL_CORR_COLS = ["poor_mental_health_days", "frequent_mental_distress_per100k"]
 # Columns of the 2026-12-03 FSIS rebuild (script0e size-panel): species, type, and size by activity replace the merged size code
-FSIS_QA_COLS = ["n_unique_establishments_fsis",
-                "n_slaughterhouse_present_establishments_fsis", "n_processing_present_establishments_fsis",
-                "n_meat_slaughter_establishments_fsis", "n_poultry_slaughter_establishments_fsis",
+FSIS_QA_COLS = ["n_sites_fsis",
+                "n_type_primary_slaughter_fsis", "n_type_primary_processing_fsis",
                 "n_slaughter_cattle_fsis", "n_slaughter_hog_fsis", "n_slaughter_chicken_fsis",
                 "n_slaughter_other_poultry_fsis", "n_slaughter_other_meat_fsis",
                 "n_type_slaughter_only_fsis", "n_type_processing_only_fsis", "n_type_both_fsis", "n_type_other_fsis"] \
@@ -719,8 +718,8 @@ def run_correlations():
                 row[f"fill_pct__{col}"] = float(group[col].notna().mean() * 100)
         coverage_rows.append(row)
     fsis_coverage = pd.DataFrame([
-        {"year": int(year), "fill_pct__n_unique_establishments_fsis":
-            float(group["n_unique_establishments_fsis"].notna().mean() * 100) if "n_unique_establishments_fsis" in group.columns
+        {"year": int(year), "fill_pct__n_sites_fsis":
+            float(group["n_sites_fsis"].notna().mean() * 100) if "n_sites_fsis" in group.columns
             else np.nan}
         for year, group in fsis.groupby("year", as_index=False)])
     write_table(pd.DataFrame(coverage_rows).sort_values("year").merge(fsis_coverage, on="year", how="left"),

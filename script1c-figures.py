@@ -67,7 +67,7 @@ SEED = 20261024                     # box-plot jitter only
 FSIS_YEARS = (2017, 2023)           # FSIS county linkage exists only for these years
 CENSUS_YEARS = [2002, 2007, 2012, 2017, 2022]
 POP, CAFO_TOTAL = "population", "cafo_total_ops_all_animals"
-FSIS_TOTAL, FSIS_SLAUGHTER = "n_unique_establishments_fsis", "n_slaughterhouse_present_establishments_fsis"
+FSIS_TOTAL, FSIS_SLAUGHTER = "n_sites_fsis", "n_type_primary_slaughter_fsis"
 ANIMALS = ["Cattle", "Hogs", "Chickens"]
 SIZES = ["Small", "Medium", "Large"]
 X_CAFO = "log(CAFO operations per 10,000 residents + 1)"
@@ -377,8 +377,7 @@ def section_binned_scatter():
                       f"Rural US counties, {FSIS_YEARS[0]}-{FSIS_YEARS[1]} county-years with at least one FSIS establishment (the FSIS count is missing, "
                       "not zero, for the others). Dots: bin means with 95% CI; dashed line: OLS on the county-years.", bins_, fits_)
 
-    subtypes = [("Meat slaughter", "n_meat_slaughter_establishments_fsis"), ("Poultry slaughter", "n_poultry_slaughter_establishments_fsis"),
-                ("Slaughter only", "n_type_slaughter_only_fsis"), ("Processing only", "n_type_processing_only_fsis"),
+    subtypes = [("Slaughter only", "n_type_slaughter_only_fsis"), ("Processing only", "n_type_processing_only_fsis"),
                 ("Slaughter and processing", "n_type_both_fsis")]
     focus = [("crude_rate_despair", "Deaths of despair, crude rate\n(per 100,000, CDC)"),
              ("poor_mental_health_days", "Poor mental health days\n(days per month, CHR)")]
@@ -754,7 +753,7 @@ def section_fsis_size_bins():
     letters(flat)
     save(fig, "fsis_size_bins_vs_poor_mental_health_days_2017",
          f"One dot per rural US county in 2017 with the mental-health outcome observed (n = {len(d17):,} counties); the count of FSIS establishments in each size bin is set to zero when "
-         "missing. Size bins are the FSIS slaughter volume categories 1-5 (animals slaughtered per year; 2017 uses the legacy FSIS scale). Source: FSIS panel, CHR.")
+         "missing. Size bins are the FSIS slaughter volume categories 1-5 as published (a code, not a quantity; 2017 uses the legacy FSIS scale, whose cutoffs FSIS did not publish; D-71). Source: FSIS panel, CHR.")
 
 
 # =============================================================================

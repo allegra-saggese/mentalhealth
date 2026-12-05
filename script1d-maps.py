@@ -431,10 +431,8 @@ def section_fsis_density(data, no_png):
     """FSIS establishments per 10,000 residents, 2017-2023 (script2f section 1; four figures)."""
     f = data.fsis[data.fsis["year"].isin(FSIS_YEARS)].copy()
     treatments = {
-        "Total FSIS establishments": ("n_unique_establishments_fsis", "Z1_fsis_total"),
-        "Slaughterhouse establishments": ("n_slaughterhouse_present_establishments_fsis", "Z2_fsis_slaughter"),
-        "Meat slaughter establishments": ("n_meat_slaughter_establishments_fsis", "Z3_fsis_meat"),
-        "Poultry slaughter establishments": ("n_poultry_slaughter_establishments_fsis", "Z4_fsis_poultry"),
+        "Total FSIS establishments": ("n_sites_fsis", "Z1_fsis_total"),
+        "Slaughterhouse establishments": ("n_type_primary_slaughter_fsis", "Z2_fsis_slaughter"),
     }
     for label, (col, stub) in treatments.items():
         f["_v"] = log_per10k(f[col], f["population"])
@@ -514,7 +512,7 @@ def section_first_diff(data, no_png):
         (
             "FSIS slaughterhouse-present establishments",
             data.fsis,
-            "n_slaughterhouse_present_establishments_fsis",
+            "n_type_primary_slaughter_fsis",
             "fsis_slaughter",
             [2018, 2019, 2020, 2021, 2022, 2023],
             "Source: FSIS establishment records aggregated to county",
@@ -909,9 +907,9 @@ def section_coverage(data, no_png):
 def section_fsis_entry(data, no_png):
     """FSIS slaughterhouse presence and entry, county level, 2017-2023 (map 8). Entry is only observable from 2018."""
     f = data.fsis[data.fsis["year"].isin(FSIS_YEARS)]
-    pres = (f["n_slaughterhouse_present_establishments_fsis"] > 0).groupby(f["fips"])
+    pres = (f["n_type_primary_slaughter_fsis"] > 0).groupby(f["fips"])
     n_years = pres.sum().astype(float)
-    first = f[f["n_slaughterhouse_present_establishments_fsis"] > 0].groupby("fips")["year"].min()
+    first = f[f["n_type_primary_slaughter_fsis"] > 0].groupby("fips")["year"].min()
     first = first.reindex(n_years.index)
     source = "Source: FSIS establishment records aggregated to county (no plant-level data shown)"
     sample = data.fsis_sample

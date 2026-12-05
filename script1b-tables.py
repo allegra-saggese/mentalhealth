@@ -273,7 +273,7 @@ CAFO_SUMSTAT_COLS = [
     "cafo_chickens_small", "cafo_chickens_medium", "cafo_chickens_large",
     "cafo_total_ops_all_animals", "cafo_total_ops_chickens",
 ]
-FSIS_SUMSTAT_COLS = ["n_unique_establishments_fsis"] + [f"n_size_{act}_{i}_fsis" for act in ("slaughter", "processing")
+FSIS_SUMSTAT_COLS = ["n_sites_fsis"] + [f"n_size_{act}_{i}_fsis" for act in ("slaughter", "processing")
                                                          for i in (1, 2, 3, 4, 5, "missing")]
 STATE_FIPS_TO_ABBR = {
     "01": "AL", "02": "AK", "04": "AZ", "05": "AR", "06": "CA", "08": "CO",
@@ -563,7 +563,7 @@ SOURCE_FILES = {
  "mentalhealthrank_full":           ("script0c", "County Health Rankings: analytic_dataYYYY.csv"),
  "population_full":                 ("script0a", "Census Population Estimates Program"),
  "rural-key":                       ("script0a", "NCHS: NCHSurb-rural-codes.csv"),
- "fsis_county_year_fips":           ("script0e", "USDA FSIS establishment file (FOIA) + HUD ZIP crosswalk"),
+ "fsis_county_year_sites_2007_2025": ("script0e", "USDA FSIS establishment file (FOIA) + MPI directories + HUD ZIP crosswalk"),
 }
 
 
@@ -600,7 +600,7 @@ def source_of(col, source_exact, source_stems):
         return source_stems[col]
     lc = col.lower()
     if lc.endswith("_fsis") or "fsis" in lc:
-        return ("*_fsis_county_year_...csv", "script0e", "USDA FSIS establishment file (FOIA) + HUD ZIP crosswalk")
+        return ("*_fsis_county_year_sites_2007_2025.csv", "script0e", "USDA FSIS establishment file (FOIA) + MPI directories + HUD ZIP crosswalk")
     if "cafo" in lc or lc in ("large_cafo", "medium_cafo", "small_cafo", "bin_sum_cafo", "total_heads_cafo"):
         return ("*_cafo_ops_by_size_compact.csv", "script0b", "USDA NASS Quick Stats API (census years only)")
     if lc.startswith("tr_") or lc.startswith("cond_") or lc in ("cohort", "t_rel", "add_year", "entry_year",

@@ -212,7 +212,7 @@ def cafo_designs(df, ctype, scope, verbose=True):
     return d, _two_designs(d, never_present, f"cafo frame {ctype} / {scope}")
 
 
-FSIS_COLUMN = "n_slaughterhouse_present_establishments_fsis"
+FSIS_COLUMN = "n_type_primary_slaughter_fsis"
 FSIS_WINDOW = (2017, 2023)
 
 
