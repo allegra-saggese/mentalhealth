@@ -68,6 +68,7 @@ FSIS_YEARS = FSIS_WINDOW             # 2010-2023 (D-84); size codes exist only f
 CENSUS_YEARS = [2002, 2007, 2012, 2017, 2022]
 POP, CAFO_TOTAL = "population", "cafo_total_ops_all_animals"
 FSIS_TOTAL, FSIS_SLAUGHTER = "n_sites_fsis", "slaughter_sites"   # sites that slaughter: primary + unknown activity (D-84)
+COUNT_CAP = 5                       # FSIS count plots: one point per count 0-4 and one for 5 or more (the OLS line uses the uncapped count)
 ANIMALS = ["Cattle", "Hogs", "Chickens"]
 SIZES = ["Small", "Medium", "Large"]
 X_CAFO = "log(CAFO operations per 10,000 residents + 1)"
@@ -281,10 +282,24 @@ def outcome_windowed(df):
 def bin_summary(x_vals, y_vals, n_bins, variant):
     """Equal-count bins of x: bin mean of y, 95% CI and a fitted line.
     variant "micro" (script2b): CI = 1.96 x SE, line = OLS on the county-years, reported with r and p.
-    variant "bins"  (script2d): CI = t quantile x SE, line = OLS on the bin means (no r, p)."""
+    variant "bins"  (script2d): CI = t quantile x SE, line = OLS on the bin means (no r, p).
+    variant "counts" (FSIS): x is a count in levels; one point per value 0, 1, ..., COUNT_CAP - 1 and one for COUNT_CAP or more,
+                    CI = 1.96 x SE; line = OLS of y on the uncapped count on the county-years, reported with r and p."""
     x, y = pd.Series(x_vals, dtype=float), pd.Series(y_vals, dtype=float)
     ok = x.notna() & y.notna()
     x, y, n = x[ok].to_numpy(), y[ok].to_numpy(), int(ok.sum())
+    if variant == "counts":
+        if n < 30:
+            return None, None, n
+        frame = pd.DataFrame({"x": x, "y": y, "bin": np.minimum(x, COUNT_CAP)}).groupby("bin")
+        bins = pd.DataFrame({"x_mid": frame["x"].mean().index.to_numpy(dtype=float),   # plotted at the count (5+ at COUNT_CAP)
+                             "x_mean": frame["x"].mean().to_numpy(), "y_mean": frame["y"].mean().to_numpy(),
+                             "se": frame["y"].sem().to_numpy(), "n_bin": frame["y"].count().to_numpy()})
+        bins["ci95"] = 1.96 * bins["se"]
+        slope, intercept, r, p, _ = stats.linregress(x, y)
+        fit = {"kind": "OLS on county-years (count in levels)", "slope": slope, "intercept": intercept, "r": r, "p": p,
+               "x_lo": 0.0, "x_hi": float(COUNT_CAP)}
+        return bins.reset_index(drop=True), fit, n
     if n < n_bins * 3:
         return None, None, n
     if variant == "micro":
@@ -324,10 +339,12 @@ def draw_binned(ax, cell, variant, bin_rows, fit_rows, fig_name):
         ax.text(0.5, 0.5, f"Insufficient data\n(n = {n:,})", ha="center", va="center", transform=ax.transAxes, color="#555555")
         return
     ax.errorbar(bins["x_mid"], bins["y_mean"], yerr=bins["ci95"], fmt="o", color=cell["colour"], ms=3, lw=0.8,
-                capsize=1.5, elinewidth=0.6, zorder=3, label=f"Bin mean ± 95% CI (n = {n:,})")
+                capsize=1.5, elinewidth=0.6, zorder=3, label=f"{'Mean by count' if variant == 'counts' else 'Bin mean'} ± 95% CI (n = {n:,})")
+    if variant == "counts":
+        ax.set_xticks(range(COUNT_CAP + 1), [str(k) for k in range(COUNT_CAP)] + [f"{COUNT_CAP}+"])
     if fit is not None:
         xs = np.linspace(fit["x_lo"], fit["x_hi"], 100)
-        if variant == "micro":
+        if variant in ("micro", "counts"):
             p_txt = "p < 0.001" if fit["p"] < 0.001 else f"p = {fit['p']:.3f}"
             lab = f"OLS: β = {fit['slope']:.3f}, r = {fit['r']:.2f}, {p_txt}"
         else:
@@ -378,13 +395,16 @@ def section_binned_scatter():
                   "rows: outcome.", bins_, fits_)
 
     df = outcome_windowed(window(fs, FSIS_YEARS))
-    if FSIS_TOTAL in df.columns and df[FSIS_TOTAL].notna().sum() > 50:
-        x = log_per10k(df[FSIS_TOTAL], df[POP])
-        cells = [dict(name=c, x=x, y=df[c], colour=EXPOSURE_COLOUR["fsis"], xlabel="log(FSIS sites per 10,000 + 1)",
-                      ylabel=OUTCOME_LABEL[c]) for c, _, _ in OUTCOMES if c in df.columns]
-        binned_figure("binned_fsis_vs_outcomes", cells, (2, 3), 112,
-                      f"Rural US county-years, {FSIS_YEARS[0]}-{FSIS_YEARS[1]}; a county-year with no FSIS establishment counts as 0. "
-                      "Dots: bin means with 95% CI; dashed line: OLS on the county-years.", bins_, fits_)
+    count_note = (f"Rural US county-years, {FSIS_YEARS[0]}-{FSIS_YEARS[1]}; a county-year with no FSIS site counts as 0. Dots: mean of the "
+                  f"outcome at each number of sites (0-{COUNT_CAP - 1}, and {COUNT_CAP} or more) with 95% CI (1.96 x SE); dashed line: OLS of the "
+                  "outcome on the number of sites (levels, not logged) on the county-years, with r and p.")
+    for col, stem, xlab, colour, extra in (
+            (FSIS_TOTAL, "binned_fsis_vs_outcomes", "FSIS sites in the county", EXPOSURE_COLOUR["fsis"], ""),
+            (FSIS_SLAUGHTER, "binned_fsis_slaughter_vs_outcomes", "FSIS sites that slaughter", EXPOSURE_COLOUR["slaughter"],
+             " Sites of unknown activity (2010-2016) count as slaughter (D-84).")):
+        cells = [dict(name=c, x=df[col], y=df[c], colour=colour, xlabel=xlab, ylabel=OUTCOME_LABEL[c])
+                 for c, _, _ in OUTCOMES if c in df.columns]
+        binned_figure(stem, cells, (2, 3), 112, count_note + extra, bins_, fits_, variant="counts")
 
     subtypes = [("Slaughter only", "n_type_slaughter_only_fsis"), ("Processing only", "n_type_processing_only_fsis"),
                 ("Slaughter and processing", "n_type_both_fsis")]
@@ -394,13 +414,13 @@ def section_binned_scatter():
     for sub_label, col in subtypes:
         if col not in df.columns:
             continue
-        x = log_per10k(df[col], df[POP])
         for oc, olab in focus:
-            cells.append(dict(name=f"{col}|{oc}", x=x, y=df[oc], colour=EXPOSURE_COLOUR["fsis"], n_bins=15,
-                              xlabel=f"log({sub_label.lower()} establishments per 10,000 + 1)", ylabel=olab))
+            cells.append(dict(name=f"{col}|{oc}", x=to_numeric_series(df[col]), y=df[oc], colour=EXPOSURE_COLOUR["fsis"],
+                              xlabel=f"{sub_label} sites", ylabel=olab))
     binned_figure("binned_fsis_subtypes_vs_despair_mhdays", cells, (len(cells) // 2, 2), 200,
-                  f"Rural US counties, {FSIS_YEARS[0]}-{FSIS_YEARS[1]} county-years with the FSIS subtype count observed. 15 equal-count bins; "
-                  "dots: bin means with 95% CI; dashed line: OLS on the county-years.", bins_, fits_, ylabel_size=5.5)
+                  f"Rural US county-years, {FSIS_YEARS[0]}-{FSIS_YEARS[1]}, with the FSIS subtype count observed. Dots: mean outcome at each number "
+                  f"of sites (0-{COUNT_CAP - 1}, {COUNT_CAP}+) with 95% CI; dashed line: OLS on the number of sites (levels) on the county-years.",
+                  bins_, fits_, ylabel_size=5.5, variant="counts")
 
     cells = []
     for animal in ANIMALS:

@@ -19,9 +19,12 @@ Sections (--only; default = all):
   sdm        spatial Durbin model, state and year effects: y_it = rho (Wy)_it + b S_it + q (WS)_it + X_it'g + a_s + l_t + e_it on a
              balanced panel per outcome (W: panel counties within 100 km); direct, spillover, total effects; state-block wild
              bootstrap SEs (499 draws).                                                                   -> <date>_4k-fsis_sdm_statefe.csv
+  migrant    statefe on 2011-2023 with % Hispanic, % not proficient in English, or both (D-85, robustness); joint test and lincom
+             of the two; their correlations; and the 2000 % Hispanic x year (base-year share, with or without the yearly share).
+                                                                -> <date>_4k-fsis_migrant_controls.csv, _migrant_correlations.csv
 Reads:  panel via script4_treatment.load_panel(); Data/merged/*_panel_fsis.csv (latest) through designs.fsis_designs;
         spatial also Data/clean/*_fsis_county_year_sites_2007_2025.csv and Data/clean/geo/*_us_counties.geojson
-Run:    PYTHONHASHSEED=0 python3 script4k-fsis.py [--only presence compare statefe spatial sdm]   (about 2 minutes; sdm about 1)
+Run:    PYTHONHASHSEED=0 python3 script4k-fsis.py [--only presence compare statefe spatial sdm migrant]   (about 2 minutes; sdm about 1)
 Earlier FSIS designs (entry and exit, commuting zone, closure) are archived in z-archive/fsis-4k-4n-pre-merge/.
 """
 import warnings; warnings.filterwarnings("ignore")
@@ -34,6 +37,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 import pyfixest as pf
+from scipy import stats
 from statsmodels.stats.multitest import multipletests
 
 import spatial as sp
@@ -278,6 +282,94 @@ def section_sdm(d):
     print("Saved:", out)
 
 
+MIGRANT_ENG = "%_not_proficient_in_english_per100k"     # CHR (ACS 5-year), 2011-2023; candidate control #7, flagged as a possible mediator
+MIGRANT_HISP = "%_hispanic"                             # in the control set of 8 (a share, 0-1)
+
+
+def section_migrant(d):
+    """State + year effects, S = slaughter presence, with migrant-composition controls (D-85, robustness; owner request 2026-12-05).
+    Common sample: county-years 2011-2023 with English proficiency observed (it starts in 2011). Both covariates in percentage points.
+      (1) the control set of 8 (includes % Hispanic)        (2) % Hispanic replaced by % not proficient in English
+      (3) the 8 controls plus % not proficient in English (both)
+    For (3): joint Wald test that both migrant coefficients are 0 (Stata `test`, F(2, G-1)) and lincom of their sum (Stata `lincom`,
+    t(G-1)), both with the state-clustered covariance. Correlations of the two covariates: pooled, within county, within state-year."""
+    others = [c for c in CONTROLS if c != MIGRANT_HISP]
+    xo = [f"x{i + 1}" for i in range(len(others))]
+    # Base-year migrant share: % Hispanic in 2000, fixed per county (ten years before the window, so plants in 2010-2023 cannot have
+    # caused it), entered as h0 x year so counties with large 2000 Hispanic shares follow their own year pattern.
+    h0 = d.loc[d.year == 2000, ["fips", MIGRANT_HISP]].dropna()
+    assert h0.fips.is_unique
+    h0 = h0.assign(h0_pp=100 * h0[MIGRANT_HISP])[["fips", "h0_pp"]]
+    print(f"  2000 % Hispanic: {len(h0):,} counties, median {h0.h0_pp.median():.2f} pp", flush=True)
+    rows, corr_rows = [], []
+    for okey, ocol in OUTCOMES.items():
+        need = ["fips", "year", "state_fips", ocol, TREAT, MIGRANT_HISP, MIGRANT_ENG] + others
+        z = d.loc[d.year.between(*FSIS_WINDOW), need].dropna().copy()
+        z = z.rename(columns={ocol: "y", TREAT: "S", **dict(zip(others, xo))})
+        z["hisp_pp"] = 100 * z[MIGRANT_HISP]                 # share -> percentage points
+        z["eng_pp"] = z[MIGRANT_ENG] / 1000                  # per 100,000 -> percentage points
+        # correlations of the two covariates on this outcome's sample
+        h, e = z["hisp_pp"], z["eng_pp"]
+        dm = lambda s, g: s - s.groupby(g).transform("mean")
+        res_fe = lambda s: s - pf.feols("v ~ 1 | state_fips + year", data=z.assign(v=s)).predict()
+        corr_rows.append(dict(outcome=okey, N=len(z), counties=z.fips.nunique(), corr_pooled=float(h.corr(e)),
+                              corr_within_county=float(dm(h, z.fips).corr(dm(e, z.fips))),
+                              corr_within_state_year=float(np.corrcoef(res_fe(h), res_fe(e))[0, 1])))
+        base = " + ".join(xo)
+        specs = {"(1) % Hispanic (control set of 8)": f"y ~ S + hisp_pp + {base}",
+                 "(2) % not proficient in English instead": f"y ~ S + eng_pp + {base}",
+                 "(3) both": f"y ~ S + hisp_pp + eng_pp + {base}",
+                 "(4) control set of 8 + 2000 % Hispanic x year": f"y ~ S + hisp_pp + i(year, h0_pp) + {base}",
+                 "(5) 2000 % Hispanic x year instead of % Hispanic": f"y ~ S + i(year, h0_pp) + {base}"}
+        z = z.merge(h0, on="fips", how="left", validate="many_to_one")
+        n_before = len(z)
+        z = z.dropna(subset=["h0_pp"])                       # 5 counties lack a 2000 value; same sample for all five specs
+        if len(z) < n_before:
+            print(f"  migrant {okey}: {n_before - len(z)} county-years dropped, no 2000 % Hispanic", flush=True)
+        for spec, fml in specs.items():
+            m = pf.feols(fml + " | state_fips + year", data=z, vcov={"CRV1": "state_fips"})
+            t = m.tidy()
+            rec = dict(outcome=okey, spec=spec, N=int(m._N), r2=float(m._r2), counties=int(z.fips.nunique()),
+                       states=int(z.state_fips.nunique()), years=f"{int(z.year.min())}-{int(z.year.max())}")
+            yx = [n for n in m._coefnames if n.startswith("year::")]
+            if yx:                                           # Stata `testparm`: all base-share x year coefficients are 0, F(k, G-1)
+                names = list(m._coefnames); V = np.asarray(m._vcov); b = np.asarray(m._beta_hat)
+                R = np.zeros((len(yx), len(names)))
+                for r_, n in enumerate(yx):
+                    R[r_, names.index(n)] = 1
+                Rb = R @ b
+                F = float(Rb @ np.linalg.solve(R @ V @ R.T, Rb) / len(yx))
+                G = int(z.state_fips.nunique())
+                rec["h0yr_k"], rec["h0yr_F"], rec["h0yr_p"] = len(yx), F, float(stats.f.sf(F, len(yx), G - 1))
+                rec["h0yr_first"], rec["h0yr_last"] = float(b[names.index(yx[0])]), float(b[names.index(yx[-1])])
+            for term, lab in (("S", "S"), ("hisp_pp", "hisp"), ("eng_pp", "eng")):
+                if term in t.index:
+                    rec[f"b_{lab}"], rec[f"se_{lab}"], rec[f"p_{lab}"] = (float(t.loc[term, "Estimate"]), float(t.loc[term, "Std. Error"]),
+                                                                         float(t.loc[term, "Pr(>|t|)"]))
+            if spec.startswith("(3)"):
+                names = list(m._coefnames); V = np.asarray(m._vcov); b = np.asarray(m._beta_hat)
+                ii = [names.index("hisp_pp"), names.index("eng_pp")]
+                G = int(z.state_fips.nunique())
+                R = np.zeros((2, len(names))); R[0, ii[0]] = 1; R[1, ii[1]] = 1
+                Rb = R @ b
+                F = float(Rb @ np.linalg.solve(R @ V @ R.T, Rb) / 2)
+                rec["joint_F"], rec["joint_p"] = F, float(stats.f.sf(F, 2, G - 1))
+                rec["joint_p_pyfixest"] = float(m.wald_test(R=R)["pvalue"])          # cross-check
+                c = R.sum(axis=0)
+                est, se = float(c @ b), float(np.sqrt(c @ V @ c))
+                rec["lincom_sum"], rec["lincom_se"], rec["lincom_p"] = est, se, float(2 * stats.t.sf(abs(est / se), G - 1))
+            rows.append(rec)
+        print(f"  migrant {okey} done", flush=True)
+    res, cor = pd.DataFrame(rows), pd.DataFrame(corr_rows)
+    res["fe"] = "state + year"; res["inference"] = "CRV1 by state; joint F(2, G-1), lincom t(G-1)"
+    out1, out2 = safe_out(f"{TODAY}_migrant_controls.csv"), safe_out(f"{TODAY}_migrant_correlations.csv")
+    res.to_csv(out1, index=False); cor.to_csv(out2, index=False)
+    print(cor.round(3).to_string(index=False))
+    print(res[["outcome", "spec", "b_S", "se_S", "b_hisp", "se_hisp", "b_eng", "se_eng", "joint_F", "joint_p", "joint_p_pyfixest",
+               "lincom_sum", "lincom_se", "lincom_p", "h0yr_F", "h0yr_p", "N", "r2"]].round(4).to_string(index=False))
+    print("Saved:", out1, out2)
+
+
 def section_presence(d):
     rows = []
     for okey, ocol in OUTCOMES.items():
@@ -296,7 +388,7 @@ def section_presence(d):
 
 
 SECTIONS = {"presence": section_presence, "compare": section_compare, "statefe": section_statefe, "spatial": section_spatial,
-            "sdm": section_sdm}
+            "sdm": section_sdm, "migrant": section_migrant}
 
 
 def main():
