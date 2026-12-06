@@ -10,9 +10,10 @@ Outputs: Data/clean/{today}_mentalhealthrank_full.csv
          Data/clean/{today}_cdc_behavioral_mortality_county_year.csv (when new CDC exports are present)
          Data/clean/{today}_acs_farm_occupation_county_year.csv (when ACS exports are present)
          Data/clean/{today}_annual_controls_county_year.csv      (plus QA files in diagnostic_dir)
-Run    : python3 script0c-health-controls.py [--skip-download] [--only health|controls]
-         --skip-download  use only files already cached in raw/annual_controls; no network calls
-         --only           run one part (default: both, health first)
+         Data/clean/{today}_census2000_foreign_born_county.csv   (Part 3; one row per county, not merged into the panel)
+Run    : python3 script0c-health-controls.py [--skip-download] [--only health|controls|base2000]
+         --skip-download  use only files already cached in raw/annual_controls (and raw/census2000); no network calls
+         --only           run one part (default: all, in that order); base2000 needs CENSUS_API_KEY on first run
 
 PART 1  Health pipeline (run_health):
 1) Load all raw County Health Rankings mental-health CSVs from raw/mental.
@@ -1294,19 +1295,63 @@ def run_controls():
     print(f"\nSaved: {p}")
 
 
+CENSUS2000_FB = {"P021001": "pop_2000_sf3", "P021013": "foreign_born_2000"}   # SF3 P021: place of birth by citizenship
+
+
+def run_base2000():
+    """Part 3 -- predetermined (base-year) county migrant share from the 2000 Census, Summary File 3 (sample data).
+
+    foreign_born_share_2000 = P021013 (foreign born) / P021001 (total population in P021), one row per county.
+    Ten years before the FSIS window (2010-2023), so plants in the window cannot have caused it; used as base share x year
+    in script4k-fsis.py (D-85). The API response is cached under raw/census2000/ and not re-fetched; CENSUS_API_KEY is
+    required by the Census data API (read from the environment, never written anywhere).
+    """
+    folder = os.path.join(inf, "census2000")
+    raw_p = os.path.join(folder, "sf3_p021_county.csv")
+    if not os.path.exists(raw_p):
+        if SKIP_DOWNLOAD:
+            raise SystemExit("Census 2000 P021: --skip-download and no cached file in raw/census2000/")
+        key = os.environ.get("CENSUS_API_KEY")
+        if not key:
+            raise SystemExit("Census 2000 P021: set CENSUS_API_KEY (the Census data API refuses keyless requests)")
+        data = _acs_get_json("https://api.census.gov/data/2000/dec/sf3?get=NAME," + ",".join(CENSUS2000_FB)
+                             + f"&for=county:*&key={key}")
+        if not data:
+            raise SystemExit("Census 2000 P021: no data returned")
+        os.makedirs(folder, exist_ok=True)
+        pd.DataFrame(data[1:], columns=data[0]).to_csv(raw_p, index=False)
+    d = pd.read_csv(raw_p, dtype=str)
+    d["fips"] = d["state"].str.zfill(2) + d["county"].str.zfill(3)
+    for v, name in CENSUS2000_FB.items():
+        d[name] = pd.to_numeric(d[v], errors="raise")
+    assert d["fips"].is_unique, "Census 2000 P021: duplicate county FIPS"
+    n0 = len(d)
+    d = d[d["pop_2000_sf3"] > 0].copy()
+    d["foreign_born_share_2000"] = d["foreign_born_2000"] / d["pop_2000_sf3"]
+    assert d["foreign_born_share_2000"].between(0, 1).all()
+    out = d[["fips", "pop_2000_sf3", "foreign_born_2000", "foreign_born_share_2000"]].sort_values("fips")
+    p = keep_previous(os.path.join(outf, f"{today_str}_census2000_foreign_born_county.csv"))   # never overwrite a same-day run
+    out.to_csv(p, index=False)
+    print(f"Census 2000 foreign-born share: {len(out):,} counties ({n0 - len(out)} with zero population dropped); "
+          f"median {out.foreign_born_share_2000.median():.4f}, mean {out.foreign_born_share_2000.mean():.4f}")
+    print(f"Saved: {p}")
+
+
 def main():
     global SKIP_DOWNLOAD
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--skip-download", action="store_true",
                     help="Part 2: use only files already cached in raw/annual_controls (no network)")
-    ap.add_argument("--only", choices=["health", "controls"],
-                    help="run only Part 1 (health) or Part 2 (controls); default is both")
+    ap.add_argument("--only", choices=["health", "controls", "base2000"],
+                    help="run only Part 1 (health), Part 2 (controls) or Part 3 (2000 foreign-born share); default is all")
     args = ap.parse_args()
     SKIP_DOWNLOAD = args.skip_download
     if args.only in (None, "health"):
         run_health()
     if args.only in (None, "controls"):
         run_controls()
+    if args.only in (None, "base2000"):
+        run_base2000()
 
 
 if __name__ == "__main__":

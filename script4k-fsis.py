@@ -20,7 +20,8 @@ Sections (--only; default = all):
              balanced panel per outcome (W: panel counties within 100 km); direct, spillover, total effects; state-block wild
              bootstrap SEs (499 draws).                                                                   -> <date>_4k-fsis_sdm_statefe.csv
   migrant    statefe on 2011-2023 with % Hispanic, % not proficient in English, or both (D-85, robustness); joint test and lincom
-             of the two; their correlations; and the 2000 % Hispanic x year (base-year share, with or without the yearly share).
+             of the two; their correlations; and base-year shares x year (2000 % Hispanic; 2000 % foreign born, Census SF3,
+             from script0c --only base2000), each with or without the yearly % Hispanic.
                                                                 -> <date>_4k-fsis_migrant_controls.csv, _migrant_correlations.csv
 Reads:  panel via script4_treatment.load_panel(); Data/merged/*_panel_fsis.csv (latest) through designs.fsis_designs;
         spatial also Data/clean/*_fsis_county_year_sites_2007_2025.csv and Data/clean/geo/*_us_counties.geojson
@@ -301,6 +302,14 @@ def section_migrant(d):
     assert h0.fips.is_unique
     h0 = h0.assign(h0_pp=100 * h0[MIGRANT_HISP])[["fips", "h0_pp"]]
     print(f"  2000 % Hispanic: {len(h0):,} counties, median {h0.h0_pp.median():.2f} pp", flush=True)
+    # 2000 foreign-born share (Census 2000 SF3 P021, script0c --only base2000): the direct migrant measure, same base-year logic
+    fbf = sorted(glob.glob(os.path.join(db_data, "clean", "*_census2000_foreign_born_county.csv")))[-1]
+    fb0 = pd.read_csv(fbf, dtype={"fips": str})
+    assert fb0.fips.is_unique
+    fb0 = fb0.assign(fb0_pp=100 * fb0["foreign_born_share_2000"])[["fips", "fb0_pp"]]
+    base0 = h0.merge(fb0, on="fips", how="outer", validate="one_to_one")
+    print(f"  2000 foreign born: {os.path.basename(fbf)}, {len(fb0):,} counties, median {fb0.fb0_pp.median():.2f} pp; "
+          f"corr with 2000 % Hispanic {base0[['h0_pp', 'fb0_pp']].corr().iloc[0, 1]:.3f}", flush=True)
     rows, corr_rows = [], []
     for okey, ocol in OUTCOMES.items():
         need = ["fips", "year", "state_fips", ocol, TREAT, MIGRANT_HISP, MIGRANT_ENG] + others
@@ -320,12 +329,14 @@ def section_migrant(d):
                  "(2) % not proficient in English instead": f"y ~ S + eng_pp + {base}",
                  "(3) both": f"y ~ S + hisp_pp + eng_pp + {base}",
                  "(4) control set of 8 + 2000 % Hispanic x year": f"y ~ S + hisp_pp + i(year, h0_pp) + {base}",
-                 "(5) 2000 % Hispanic x year instead of % Hispanic": f"y ~ S + i(year, h0_pp) + {base}"}
-        z = z.merge(h0, on="fips", how="left", validate="many_to_one")
+                 "(5) 2000 % Hispanic x year instead of % Hispanic": f"y ~ S + i(year, h0_pp) + {base}",
+                 "(6) control set of 8 + 2000 % foreign born x year": f"y ~ S + hisp_pp + i(year, fb0_pp) + {base}",
+                 "(7) 2000 % foreign born x year instead of % Hispanic": f"y ~ S + i(year, fb0_pp) + {base}"}
+        z = z.merge(base0, on="fips", how="left", validate="many_to_one")
         n_before = len(z)
-        z = z.dropna(subset=["h0_pp"])                       # 5 counties lack a 2000 value; same sample for all five specs
+        z = z.dropna(subset=["h0_pp", "fb0_pp"])            # counties lacking a 2000 value; same sample for all seven specs
         if len(z) < n_before:
-            print(f"  migrant {okey}: {n_before - len(z)} county-years dropped, no 2000 % Hispanic", flush=True)
+            print(f"  migrant {okey}: {n_before - len(z)} county-years dropped, no 2000 base share", flush=True)
         for spec, fml in specs.items():
             m = pf.feols(fml + " | state_fips + year", data=z, vcov={"CRV1": "state_fips"})
             t = m.tidy()
