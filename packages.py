@@ -54,10 +54,33 @@ def tagged(tag, name):
     return f"{m.group(1)}_{tag}_{m.group(2)}" if m else f"{tag}_{name}"
 
 
+_CLAIMED = set()   # paths this process has already handed out; a second write to one of them is the same run's own file
+
+
+def keep_previous(path):
+    """Never overwrite an earlier run's output: if `path` exists and this process has not written it yet, move it (not
+    delete it) to Data/output/_archive/<today>_superseded/, with the time it was moved added to its name. Returns `path`."""
+    path = os.path.abspath(str(path))
+    if path not in _CLAIMED and os.path.exists(path):
+        from datetime import datetime
+        now = datetime.now()
+        arch = os.path.join(output_dir, "_archive", f"{now:%Y-%m-%d}_superseded")
+        os.makedirs(arch, exist_ok=True)
+        root, ext = os.path.splitext(os.path.basename(path))
+        dest, k = os.path.join(arch, f"{root}_moved{now:%H%M%S}{ext}"), 1
+        while os.path.exists(dest):                          # two moves in the same second
+            dest, k = os.path.join(arch, f"{root}_moved{now:%H%M%S}-{k}{ext}"), k + 1
+        os.replace(path, dest)
+        print(f"  earlier output kept: {os.path.basename(path)} -> {dest}")
+    _CLAIMED.add(path)
+    return path
+
+
 def out_file(folder, tag, name):
-    """Full path for an output file in one of the output folders (creates the folder)."""
+    """Full path for an output file in one of the output folders (creates the folder). An earlier run's file of the
+    same name is moved to the archive first (keep_previous), so a rerun never overwrites an output."""
     os.makedirs(folder, exist_ok=True)
-    return os.path.join(folder, tagged(tag, name))
+    return keep_previous(os.path.join(folder, tagged(tag, name)))
 
 
 def out_glob(folder, tag, pattern="*"):

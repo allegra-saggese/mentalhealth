@@ -9,7 +9,7 @@ spatial.py -- county locations, spatial weights, Moran's I and the spatial Durbi
     commuting_zone_adjacency(zone)      0/1 matrix: same commuting zone, no self-links
     row_standardise(A)                  W = A / row sums (a row of zeros stays zero)
     morans_i(x, W, n_perm, rng)         Moran's I with a permutation p-value
-    sdm_fit(Y, D, X, W)                 spatial Durbin panel model, county and year effects, by maximum likelihood
+    sdm_fit(Y, D, X, W, state=None)     spatial Durbin panel model, county and year effects (default) or state and year effects, by maximum likelihood
     sdm_effects(fit, ...)               direct, indirect (spillover) and total effect of the treatment, with simulated SEs
     sdm_wild_bootstrap(fit, groups, ...) state-block wild bootstrap of the whole fit
 
@@ -21,7 +21,15 @@ Durbin terms (W*x) are added for the treatment only (a "restricted" Durbin model
 effects a_i and year effects d_t are removed by the two-way within transformation; the likelihood then has
 n_eff = (N-1)(T-1) observations and the Jacobian (T-1) * sum_i ln(1 - rho * w_i) over the eigenvalues w_i of W except one unit
 eigenvalue (the cross-sectional mean that the year effects remove). Standard errors come from the numerical Hessian of the
-full log-likelihood. Effects (LeSage-Pace decomposition; to be verified against the source before it is cited):
+full log-likelihood.
+
+With state=<length-N array of state codes> the county effects a_i are replaced by state effects a_s(i). In a balanced panel every
+state has the same counties in every year, so removing state means and year means (_state_year_demean) is exactly the projection
+on state and year dummies; these are ordinary regressors (about 50 states, T years, not one per county), so the likelihood keeps
+all N*T observations and the full Jacobian T * sum_i ln(1 - rho * w_i). Checked against a brute-force dummy-variable maximum
+likelihood (equal to 5 decimals) and on simulated data with known parameters.
+
+Effects (LeSage-Pace decomposition; to be verified against the source before it is cited):
 
     direct   = mean_i (beta + theta w_i) / (1 - rho w_i)      average own effect, including feedback through neighbours
     total    = (beta + theta) / (1 - rho)                     valid because rows of W sum to 1
@@ -125,33 +133,62 @@ def _two_way_demean(M):
     return M - M.mean(axis=1, keepdims=True) - M.mean(axis=0, keepdims=True) + M.mean()
 
 
+def _state_year_demean(M, state):
+    """Remove state means (over all of the state's counties and years) and year means from an N x T array: in a balanced panel,
+    the exact residual from a regression on state and year dummies."""
+    st = np.asarray(state)
+    out = M - M.mean(axis=0, keepdims=True) + M.mean()
+    for g in np.unique(st):
+        k = st == g
+        out[k] -= M[k].mean()
+    return out
+
+
 def _eigs(W):
     """Eigenvalues of W (real, because W is a row-standardised symmetric 0/1 matrix). General eigen-solver: it takes a few seconds
     for 3,000 counties and is done once per W; pass the result to sdm_fit(eig=...) to reuse it."""
     return np.sort(np.linalg.eigvals(W).real)
 
 
-def sdm_fit(Y, D, X, W, eig=None):
+def sdm_fit(Y, D, X, W, eig=None, state=None):
     """Spatial Durbin panel model by maximum likelihood. Y, D: N x T arrays; X: list of N x T control arrays (may be empty);
-    W: N x N row-standardised, no zero rows. Returns a dict with rho, beta, theta, gamma, their standard errors, the log-likelihood
-    and the pieces `sdm_effects` and `sdm_wild_bootstrap` need."""
+    W: N x N row-standardised, no zero rows. state=None: county and year effects; state=<length-N codes>: state and year effects.
+    Returns a dict with rho, beta, theta, gamma, their standard errors, the log-likelihood and the pieces `sdm_effects` and
+    `sdm_wild_bootstrap` need."""
     if np.any(W.sum(axis=1) <= 0):
         raise ValueError("W has an isolated row; drop isolates before fitting")
+    N, T = Y.shape
+    if state is None:
+        demean, lik = _two_way_demean, None
+    else:
+        st = np.asarray(state)
+        if len(st) != N:
+            raise ValueError("state must give one code per county (row of Y)")
+        demean = lambda M: _state_year_demean(M, st)
+        lik = {"n_eff": N * T, "jac_T": T, "drop_unit": False}
     cols = [D, W @ D] + list(X)
     names = ["beta", "theta"] + [f"gamma{k + 1}" for k in range(len(X))]
-    Z = np.column_stack([_two_way_demean(c).ravel() for c in cols])
+    Z = np.column_stack([demean(c).ravel() for c in cols])
     w_eig = _eigs(W) if eig is None else eig
-    fit = _fit_core(_two_way_demean(Y), Z, W, w_eig, names, hessian=True)
+    WYd = None if state is None else demean(W @ Y)            # state effects: demean W*y itself (W moves state means across borders)
+    fit = _fit_core(demean(Y), Z, W, w_eig, names, hessian=True, lik=lik, WYd=WYd)
+    fit.update({"demean": demean, "lik": lik, "effects": "county + year" if state is None else "state + year"})
     return fit
 
 
-def _fit_core(Yd, Z, W, w_eig, names, hessian=False):
-    """Maximum likelihood for rho and the coefficients, given the two-way demeaned outcome Yd (N x T) and regressors Z (NT x k)."""
+def _fit_core(Yd, Z, W, w_eig, names, hessian=False, lik=None, WYd=None):
+    """Maximum likelihood for rho and the coefficients, given the demeaned outcome Yd (N x T) and regressors Z (NT x k).
+    lik=None: county and year effects (n_eff = (N-1)(T-1), Jacobian (T-1) x eigenvalues without the unit one); otherwise a dict
+    n_eff, jac_T, drop_unit (state and year effects: N*T, T, False). WYd: the demeaned spatial lag of the outcome; None = W @ Yd."""
     N, T = Yd.shape
-    jac_eig = np.sort(w_eig)[:-1]                            # drop the unit eigenvalue the year effects remove
-    n_eff = (N - 1) * (T - 1)
+    if lik is None:
+        jac_eig = np.sort(w_eig)[:-1]                        # drop the unit eigenvalue the year effects remove
+        n_eff, jac_T = (N - 1) * (T - 1), T - 1
+    else:
+        jac_eig = np.sort(w_eig)[:-1] if lik["drop_unit"] else np.asarray(w_eig)
+        n_eff, jac_T = lik["n_eff"], lik["jac_T"]
     y0 = Yd.ravel()
-    WY = (W @ Yd).ravel()
+    WY = (W @ Yd).ravel() if WYd is None else np.asarray(WYd).ravel()
     b0, *_ = np.linalg.lstsq(Z, y0, rcond=None)
     bw, *_ = np.linalg.lstsq(Z, WY, rcond=None)
     e0, ew = y0 - Z @ b0, WY - Z @ bw
@@ -159,7 +196,7 @@ def _fit_core(Yd, Z, W, w_eig, names, hessian=False):
 
     def conc(rho):
         e = e0 - rho * ew
-        return -0.5 * n_eff * np.log(e @ e / n_eff) + (T - 1) * np.sum(np.log1p(-rho * jac_eig))
+        return -0.5 * n_eff * np.log(e @ e / n_eff) + jac_T * np.sum(np.log1p(-rho * jac_eig))
 
     grid = np.linspace(lo, hi, 61)
     k = int(np.argmax([conc(r) for r in grid]))
@@ -183,7 +220,7 @@ def _fit_core(Yd, Z, W, w_eig, names, hessian=False):
             r, cf, ls2 = par[0], par[1:-1], par[-1]
             res = y0 - r * WY - Z @ cf
             return (-0.5 * n_eff * (np.log(2 * np.pi) + ls2) - res @ res / (2 * np.exp(ls2))
-                    + (T - 1) * np.sum(np.log1p(-r * jac_eig)))
+                    + jac_T * np.sum(np.log1p(-r * jac_eig)))
 
         par = np.concatenate([[rho], coef, [np.log(sig2)]])
         cov = np.linalg.pinv(-_num_hessian(loglik, par))
@@ -251,7 +288,12 @@ def sdm_wild_bootstrap(fit, groups, n_boot=499, rng=None):
     draws = {k: [] for k in names}
     for _ in range(n_boot):
         w = webb[rng.integers(0, 6, size=len(labels))][inv][:, None]
-        f = _fit_core(_two_way_demean(A @ (Zb + w * E)), fit["Z"], fit["W"], fit["eig"], fit["names"])
+        ystar = A @ (Zb + w * E)
+        if fit.get("lik") is None:                           # county + year effects: unchanged
+            f = _fit_core(_two_way_demean(ystar), fit["Z"], fit["W"], fit["eig"], fit["names"])
+        else:
+            f = _fit_core(fit["demean"](ystar), fit["Z"], fit["W"], fit["eig"], fit["names"], lik=fit["lik"],
+                          WYd=fit["demean"](fit["W"] @ ystar))
         for k, v in zip(names, (f["rho"], f["beta"], f["theta"], *_effects(f["rho"], f["beta"], f["theta"], fit["eig"]))):
             draws[k].append(v)
     return {k: np.array(v) for k, v in draws.items()}

@@ -21,9 +21,10 @@ Data assumptions (full text: code-audit/plans/CONTROL-DECISION-REGISTER.md, D-71
   1. Volume codes 1-5 are categories, not quantities; 2017-2023 (legacy scale) and 2024-2025 (current scale) are kept side by side (size_scale).
   2. A plant doing both is primary processing or slaughter only if the pound ranges of its two volume codes do not overlap (2024-2025).
   3. Everything else that does both (about equal, legacy scale, no species flag, no size) counts as primary slaughter (primary_basis says why).
-  4. Missing data stay missing; presence uses the union rule and one October snapshot per year.
+  4. Missing data stay missing; 2017+ activity uses every signal (species, volume codes, Activities text), 2007-2016 the text alone (D-80);
+     one October snapshot per year.
 Plan: quality_reports/plans/2026-12-03_combine-fsis-scripts.md.
-Run:  PYTHONHASHSEED=0 python3 script0e-fsis-clean-all.py [--only extract size-panel hud-lookup fills directory-years] [--skip-manual-county]
+Run:  PYTHONHASHSEED=0 python3 script0e-fsis-clean-all.py [--only extract size-panel hud-lookup fills directory-years fsis-panel] [--skip-manual-county]
                                                           [--require-manual-county]
 """
 import argparse

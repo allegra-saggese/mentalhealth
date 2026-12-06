@@ -102,6 +102,8 @@ def save_figure(fig, directory, stem, png_dpi=PNG_DPI):
     directory.mkdir(parents=True, exist_ok=True)
     base = directory / dated(stem)
     pdf, png = base.with_suffix(".pdf"), base.with_suffix(".png")
+    from packages import keep_previous          # an earlier run's figure of the same name is archived, never overwritten
+    keep_previous(pdf); keep_previous(png)
     fig.savefig(pdf)
     fig.savefig(png, dpi=png_dpi)
     return pdf, png

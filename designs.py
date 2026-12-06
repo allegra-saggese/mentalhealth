@@ -8,7 +8,7 @@ add_baseline_polynomial   2002 characteristics x time polynomial columns (used b
 county_groups()     enters / expands only / large dairy throughout / never large dairy
 species_treatments()  count and T1, T3, T4, E2 for one species and size scope (script4a species)
 cafo_designs()      panel + both designs for one CAFO type and size scope (script4g spillover checks, script4b leads)
-fsis_designs()      the same five treatment formats for slaughterhouses (FSIS plants), annual 2017-2023 (script4g)
+fsis_designs()      slaughterhouse presence (FSIS sites that slaughter) in the CAFO treatment formats, annual 2010-2023 (script4k, script4g; D-84)
 usable_sample()     estimation sample for one outcome and cohort design (script4d estimators, script4c permutation; script1d sample map)
 OUTCOME_WINDOWS    years each outcome is drawn over in the descriptive figures and maps (script1c, script1d); not estimation
 
@@ -212,22 +212,29 @@ def cafo_designs(df, ctype, scope, verbose=True):
     return d, _two_designs(d, never_present, f"cafo frame {ctype} / {scope}")
 
 
-FSIS_COLUMN = "n_type_primary_slaughter_fsis"
-FSIS_WINDOW = (2017, 2023)
+FSIS_COLUMN = "n_type_primary_slaughter_fsis"      # sites that slaughter (slaughter only + both; every "both" site ranks slaughter through 2023, D-73)
+FSIS_PRESENCE = "any_type_primary_slaughter_fsis"   # the 0/1 version written by script0e, used here only as a cross-check
+FSIS_UNKNOWN = "n_type_missing_fsis"                # sites with a blank Activities text (2007-2016)
+FSIS_WINDOW = (2010, 2023)                          # D-84
 
 
 def fsis_designs(df, check=True):
-    """Slaughterhouses (FSIS plants) in the five CAFO treatment formats, annual 2017-2023 (the FSIS years; NaN outside them).
-    Count = plants with slaughter present (the script4a fsis measure), 0 for a county absent from the FSIS panel inside the window.
-    T1 presence (count > 0); T3 plants per 10,000 residents; T4 log(1 + count); E2 absorbing from the first year the count rises over the previous
-    year (2018 on; the script4a F_cohort); E3 absorbing from the first year with a count above zero after a year at zero. The same columns as
-    cafo_designs are overwritten, so every stage-4 section that reads them runs unchanged. Entries before 2017 are invisible."""
+    """Slaughterhouses (FSIS sites that slaughter) in the CAFO treatment formats, annual 2010-2023 (D-84; NaN outside the window).
+    Count = sites that slaughter; 0 for a county with no listed FSIS site. A listed site
+    with unknown activity (blank Activities text, 2010-2016) counts as a slaughter site (D-84 update). T1 presence (count > 0) is the FSIS treatment in use; T3 sites per
+    10,000 residents and T4 log(1 + count) are kept for the spatial checks. FSIS entry and exit designs are not used (D-84): the E2 / E3
+    columns are still filled because the shared design builder (_two_designs) expects them, and no FSIS script reads them.
+    The same columns as cafo_designs are overwritten, so stage-4 sections that read them run unchanged."""
     fp = latest_file_glob(os.path.join(db_data, "merged"), "*_panel_fsis.csv")
-    f = pd.read_csv(fp, low_memory=False, usecols=["fips", "year", FSIS_COLUMN])
+    f = pd.read_csv(fp, low_memory=False, usecols=["fips", "year", FSIS_COLUMN, FSIS_PRESENCE, FSIS_UNKNOWN])
     f["fips"] = f["fips"].astype(str).str.zfill(5)
-    d = df.drop(columns=[FSIS_COLUMN], errors="ignore").merge(f, on=["fips", "year"], how="left").sort_values(["fips", "year"]).reset_index(drop=True)
+    assert not f.duplicated(["fips", "year"]).any(), "duplicate (fips, year) in panel_fsis"
+    d = (df.drop(columns=[FSIS_COLUMN, FSIS_PRESENCE, FSIS_UNKNOWN], errors="ignore")
+         .merge(f, on=["fips", "year"], how="left", validate="one_to_one").sort_values(["fips", "year"]).reset_index(drop=True))
     inwin = d.year.between(*FSIS_WINDOW)
-    count = pd.Series(np.where(inwin, d[FSIS_COLUMN].fillna(0), np.nan), index=d.index)
+    unknown = d[FSIS_UNKNOWN].fillna(0) > 0
+    # D-84 update (owner): a listed site whose activity is unknown (blank Activities text, 2010-2016) counts as a slaughter site
+    count = pd.Series(np.where(inwin, d[FSIS_COLUMN].fillna(0) + d[FSIS_UNKNOWN].fillna(0), np.nan), index=d.index)
     prev = count.groupby(d["fips"]).shift(1)
     up = d[(count - prev) > 0].groupby("fips")["year"].min()
     ent = d[(prev == 0) & (count > 0)].groupby("fips")["year"].min()
@@ -239,12 +246,12 @@ def fsis_designs(df, check=True):
     new["tr_e2_add_absorb"] = (new["add_year"].notna() & (d["year"] >= new["add_year"])).astype(float).where(count.notna())
     new["entry_year"] = d["fips"].map(ent)
     new["tr_e3_entry_absorb"] = (new["entry_year"].notna() & (d["year"] >= new["entry_year"])).astype(float).where(count.notna())
-    if check:                                    # the script4a section_fsis definitions of the count and the first rise, recomputed independently
-        w = d[inwin].assign(c=d.loc[inwin, FSIS_COLUMN].fillna(0))
-        first_up = w.assign(dd=w.groupby("fips")["c"].diff()).query("dd > 0").groupby("fips")["year"].min()
-        assert first_up.reindex(up.index).equals(up) and len(first_up) == len(up), "FSIS add_year differs from the script4a F_cohort definition"
-        assert np.array_equal(count[inwin].to_numpy(), w["c"].to_numpy()), "FSIS count differs from F1_count"
-        print(f"  check: FSIS first-rise cohorts equal script4a's F_cohort ({len(up):,} counties) and the count equals F1_count")
+    if check:   # presence equals script0e's own 0/1 column wherever both are defined; report what the unknown-activity rule removes
+        both = new["tr_e1_lg_bin"].notna() & d[FSIS_PRESENCE].notna() & ~unknown
+        assert (new.loc[both, "tr_e1_lg_bin"] == d.loc[both, FSIS_PRESENCE]).all(), "FSIS presence differs from any_type_primary_slaughter_fsis"
+        print(f"  check: FSIS presence equals {FSIS_PRESENCE} on {int(both.sum()):,} county-years; "
+              f"{int((inwin & unknown).sum()):,} county-years in {FSIS_WINDOW[0]}-{FSIS_WINDOW[1]} have unknown-activity sites, counted as slaughter; "
+              f"presence = 1 in {int((new['tr_e1_lg_bin'] == 1).sum()):,} of {int(new['tr_e1_lg_bin'].notna().sum()):,}")
     for c in TREATMENT_COLUMNS:
         d[c] = new[c]
     never_present = d[inwin].groupby("fips")["tr_e1_lg_bin"].max().pipe(lambda m: m.index[m == 0])

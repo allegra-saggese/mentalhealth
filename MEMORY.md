@@ -41,3 +41,6 @@ When a mistake is corrected, append a `[LEARN:category]` entry below (most recen
 [LEARN:output-layout] per-script output folders (tables/script4x/, figs/script4zb/) -> one flat folder per kind of file (tables/, figures/, maps/, latex/) with the script+section tag in the file name, through packages.out_file()/out_latest() (owner, 2026-10-26)
 
 [LEARN:scope] Raising estimand framings ("headline", A/B large-plant definitions) while the user is assembling the data panel -> during panel assembly, report only counts and columns; leave designs and interpretation until the panel is done.
+[LEARN:communication] Kept citing results from a design the owner had dropped -> once a design is retired, discuss only the current designs; superseded estimates live in the register, not in conversation. (owner, 2026-12-04)
+[LEARN:reporting] Regression results reported with extra diagnostic columns (switchers, MDE, means, adjusted p) and design commentary -> give the equation, then one AER-style table (coefficient, SE in parentheses, controls and FE rows, N, R2); nothing more unless asked. (owner, 2026-12-05)
+[LEARN:outputs] A same-day rerun overwrote a dated result file -> before writing, move any existing file of that name to Data/output/_archive/<date>_superseded/; never overwrite. (owner, 2026-12-05)

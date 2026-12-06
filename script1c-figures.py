@@ -52,9 +52,9 @@ import seaborn as sns
 from scipy import stats
 
 import figstyle
-from designs import CONTROL_TYPE, CONTROL_TYPE_COLOUR, FILL_THRESHOLD_PCT, OUTCOME_WINDOWS
+from designs import CONTROL_TYPE, CONTROL_TYPE_COLOUR, FILL_THRESHOLD_PCT, FSIS_COLUMN, FSIS_UNKNOWN, FSIS_WINDOW, OUTCOME_WINDOWS
 from functions import latest_file_glob, log_per10k, normalize_panel_key, to_numeric_series
-from packages import db_data, figs_dir, tables_dir, tagged
+from packages import db_data, figs_dir, keep_previous, tables_dir, tagged
 from script4_treatment import COVARIATE_ORDER
 
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -64,10 +64,10 @@ TAG = "1c"                      # output-name tag (packages.py): <date>_1c_<stem
 OUT_FIGS = Path(figs_dir)
 OUT_TABLES = Path(tables_dir)
 SEED = 20261024                     # box-plot jitter only
-FSIS_YEARS = (2017, 2023)           # FSIS county linkage exists only for these years
+FSIS_YEARS = FSIS_WINDOW             # 2010-2023 (D-84); size codes exist only from 2017 and stay blank before
 CENSUS_YEARS = [2002, 2007, 2012, 2017, 2022]
 POP, CAFO_TOTAL = "population", "cafo_total_ops_all_animals"
-FSIS_TOTAL, FSIS_SLAUGHTER = "n_sites_fsis", "n_type_primary_slaughter_fsis"
+FSIS_TOTAL, FSIS_SLAUGHTER = "n_sites_fsis", "slaughter_sites"   # sites that slaughter: primary + unknown activity (D-84)
 ANIMALS = ["Cattle", "Hogs", "Chickens"]
 SIZES = ["Small", "Medium", "Large"]
 X_CAFO = "log(CAFO operations per 10,000 residents + 1)"
@@ -153,8 +153,17 @@ def panel():
 
 @functools.cache
 def panel_fsis():
-    """The 2017-2023 slice that carries the FSIS columns (they are not in the main panel; python-code-conventions section 4)."""
-    return _read_panel("*_panel_fsis.csv")
+    """The panel that carries the FSIS columns (they are not in the main panel; python-code-conventions section 4). A county-year with
+    every *_fsis column blank has no listed FSIS site and is set to 0 (as in designs.fsis_designs and script1d); the slaughter count is
+    primary slaughter + unknown activity (D-84). Size and subtype counts stay blank where a county has sites but FSIS gave no code."""
+    df = _read_panel("*_panel_fsis.csv")
+    cols = [c for c in df.columns if c.endswith("_fsis")]
+    absent = df[cols].isna().all(axis=1)
+    df.loc[absent, cols] = 0
+    df[FSIS_SLAUGHTER] = to_numeric_series(df[FSIS_COLUMN]).fillna(0) + to_numeric_series(df[FSIS_UNKNOWN]).fillna(0)
+    df[FSIS_TOTAL] = to_numeric_series(df[FSIS_TOTAL]).fillna(0)
+    print(f"  FSIS: {int(absent.sum()):,} county-years with no FSIS record set to 0")
+    return df
 
 
 @functools.cache
@@ -212,7 +221,7 @@ def write_table(df, stem, index=False):
     """Numbers behind a figure, dated and tagged 1c, in tables/."""
     OUT_TABLES.mkdir(parents=True, exist_ok=True)
     path = OUT_TABLES / tagged(TAG, f"{figstyle.dated(stem)}.csv")
-    df.to_csv(path, index=index)
+    df.to_csv(keep_previous(path), index=index)       # an earlier run's file is archived, not overwritten
     print("  table", path.name, f"({len(df):,} rows)")
     return path
 
@@ -371,11 +380,11 @@ def section_binned_scatter():
     df = outcome_windowed(window(fs, FSIS_YEARS))
     if FSIS_TOTAL in df.columns and df[FSIS_TOTAL].notna().sum() > 50:
         x = log_per10k(df[FSIS_TOTAL], df[POP])
-        cells = [dict(name=c, x=x, y=df[c], colour=EXPOSURE_COLOUR["fsis"], xlabel="log(FSIS establishments per 10,000 residents + 1)",
+        cells = [dict(name=c, x=x, y=df[c], colour=EXPOSURE_COLOUR["fsis"], xlabel="log(FSIS sites per 10,000 + 1)",
                       ylabel=OUTCOME_LABEL[c]) for c, _, _ in OUTCOMES if c in df.columns]
         binned_figure("binned_fsis_vs_outcomes", cells, (2, 3), 112,
-                      f"Rural US counties, {FSIS_YEARS[0]}-{FSIS_YEARS[1]} county-years with at least one FSIS establishment (the FSIS count is missing, "
-                      "not zero, for the others). Dots: bin means with 95% CI; dashed line: OLS on the county-years.", bins_, fits_)
+                      f"Rural US county-years, {FSIS_YEARS[0]}-{FSIS_YEARS[1]}; a county-year with no FSIS establishment counts as 0. "
+                      "Dots: bin means with 95% CI; dashed line: OLS on the county-years.", bins_, fits_)
 
     subtypes = [("Slaughter only", "n_type_slaughter_only_fsis"), ("Processing only", "n_type_processing_only_fsis"),
                 ("Slaughter and processing", "n_type_both_fsis")]
@@ -667,7 +676,7 @@ def section_threshold_presence():
 
     specs = [("Any large CAFO", "any_large_cafo", dp, ["No large CAFO", "Large CAFO"], EXPOSURE_COLOUR["large"], win_p),
              ("Any FSIS establishment", "fsis_any", df, ["No FSIS", "FSIS present"], EXPOSURE_COLOUR["fsis"], win_f),
-             ("Any FSIS slaughterhouse", "fsis_slaughter_any", df, ["No slaughterhouse", "Slaughterhouse"], EXPOSURE_COLOUR["slaughter"], win_f)]
+             ("Any FSIS site that slaughters", "fsis_slaughter_any", df, ["No slaughter site", "Slaughter site"], EXPOSURE_COLOUR["slaughter"], win_f)]
     fig, axes = figstyle.new_grid(len(OUTCOMES), 3, width="double", height_mm=200, sharey="row")
     for ci, (title, col, data, glabels, colour, win) in enumerate(specs):
         for ri, (oc, _, _) in enumerate(OUTCOMES):
@@ -690,12 +699,12 @@ def section_threshold_presence():
     letters(axes)
     save(fig, "presence_vs_absence_outcome_means",
          f"Mean outcome with 95% CI (t-based) for rural US county-years with and without a large CAFO (all panel years; {WINDOWS_NOTE}) and with and without an FSIS establishment or "
-         f"slaughterhouse ({win_f}, FSIS panel). An FSIS count is missing, not zero, for county-years without an establishment, so the 'No FSIS' groups are empty (n = 0). "
+         f"site that slaughters ({win_f}, FSIS panel; a county-year with no FSIS record has none; sites of unknown activity count as slaughter). "
          "Y-axes are shared along each row.")
 
     tiers = [("Large CAFO operations", "large_cafo", dp, [-0.001, 0, 3, 10, 1e9], ["None (0)", "1-3", "4-10", "11+"], EXPOSURE_COLOUR["large"], win_p),
              ("FSIS establishments", FSIS_TOTAL, df, [-0.001, 0, 1, 3, 1e9], ["None (0)", "1", "2-3", "4+"], EXPOSURE_COLOUR["fsis"], win_f),
-             ("FSIS slaughterhouses", FSIS_SLAUGHTER, df, [-0.001, 0, 1, 3, 1e9], ["None (0)", "1", "2-3", "4+"], EXPOSURE_COLOUR["slaughter"], win_f)]
+             ("FSIS sites that slaughter", FSIS_SLAUGHTER, df, [-0.001, 0, 1, 3, 1e9], ["None (0)", "1", "2-3", "4+"], EXPOSURE_COLOUR["slaughter"], win_f)]
     fig, axes = figstyle.new_grid(len(OUTCOMES), 3, width="double", height_mm=200, sharey="row")
     for ci, (title, col, data, cuts, tlabels, colour, win) in enumerate(tiers):
         data = data.copy()
@@ -719,8 +728,9 @@ def section_threshold_presence():
                 ax.set_title(f"{title}\n(count tier, {win})", fontsize=6.5, pad=2)
     letters(axes)
     save(fig, "dose_response_count_tiers",
-         f"Mean outcome with 95% CI (t-based) by count tier of large CAFO operations per county-year (all panel years; {WINDOWS_NOTE}) and of FSIS establishments and slaughterhouses "
-         f"({win_f}, FSIS panel; county-years without an establishment have a missing count and are not in any tier). Y-axes are shared along each row.")
+         f"Mean outcome with 95% CI (t-based) by count tier of large CAFO operations per county-year (all panel years; {WINDOWS_NOTE}) and of FSIS establishments and sites that slaughter "
+         f"({win_f}, FSIS panel; a county-year with no FSIS record is in the None (0) tier; sites of unknown activity count as slaughter). "
+         "Y-axes are shared along each row.")
     write_table(pd.DataFrame(rows), "presence_and_tier_means")
 
 

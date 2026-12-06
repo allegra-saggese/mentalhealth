@@ -25,9 +25,9 @@ from plotly.colors import sample_colorscale
 from plotly.subplots import make_subplots
 
 import figstyle
-from designs import load_designs, species_treatments, usable_sample
+from designs import FSIS_COLUMN, FSIS_UNKNOWN, FSIS_WINDOW, load_designs, species_treatments, usable_sample
 from functions import latest_file_glob, load_county_geojson, log_per10k, normalize_panel_key, to_numeric_series
-from packages import db_data, maps_dir
+from packages import db_data, keep_previous, maps_dir
 from script4_treatment import CENSUS_YEARS, COVARIATE_ORDER, OUTCOMES
 
 SCRIPT = "script1d-maps.py"
@@ -38,7 +38,8 @@ MAPS_DIR = Path(maps_dir)
 
 LATEST_WAVE = max(CENSUS_YEARS)
 GEO_PRECISION = 2  # decimal degrees kept in the county outlines (about 1 km); geometry only
-FSIS_YEARS = list(range(2017, 2024))
+FSIS_YEARS = list(range(FSIS_WINDOW[0], FSIS_WINDOW[1] + 1))   # 2010-2023 (D-84)
+SLAUGHTER = "slaughter_sites"  # sites that slaughter: primary slaughter + unknown activity (D-84; designs.fsis_designs)
 FSIS_ABSENT_AS_ZERO = True  # a county-year with no FSIS record has no listed establishment (see load_fsis)
 PNG_SCALE = 2  # 1400 px wide x 2 = 2800 px, about 390 dpi at 183 mm
 
@@ -90,7 +91,7 @@ def apply_zero_rule(df):
 
 
 def load_fsis():
-    """Rural county-years 2017-2023 from the FSIS panel. A row with every *_fsis column blank means the county had no
+    """Rural county-years from the FSIS panel (maps use FSIS_YEARS, 2010-2023). A row with every *_fsis column blank means the county had no
     FSIS-listed establishment that year (the panel is a left join onto the rural frame); with FSIS_ABSENT_AS_ZERO those
     blanks become 0 so that absence is drawn as zero, not as missing. This is a labelled assumption,
     not a D-number rule.
@@ -106,6 +107,7 @@ def load_fsis():
     )
     if FSIS_ABSENT_AS_ZERO:
         f.loc[absent, cols] = 0
+    f[SLAUGHTER] = f[FSIS_COLUMN].fillna(0) + f[FSIS_UNKNOWN].fillna(0)        # the same count designs.fsis_designs uses
     return f.loc[f["rural"] == 1].reset_index(drop=True)
 
 
@@ -270,7 +272,8 @@ def facet_map(
                 marker=dict(symbol="square", size=12, color=colour, line=dict(width=0.5, color="#666666")),
             )
         )
-    top, bottom = 80, 170
+    extra = 26 * max(0, -(-len(legend or []) // 3) - 2)   # a long legend (more than about 2 rows of 3) pushes the note down
+    top, bottom = 80, 170 + extra
     plot_h = nrows * (panel_w - 20) / ncols * 0.62
     height = int(plot_h + top + bottom)
     fig.update_layout(
@@ -299,7 +302,7 @@ def facet_map(
         yref="paper",
         x=0,
         y=0,
-        yshift=-80,
+        yshift=-80 - extra,
         xanchor="left",
         yanchor="top",
         showarrow=False,
@@ -326,12 +329,12 @@ def write_map(fig, stem, width, height, no_png):
     outline_country(fig)
     MAPS_DIR.mkdir(parents=True, exist_ok=True)
     base = MAPS_DIR / figstyle.dated(f"{TAG}_{stem}")
-    fig.write_html(str(base.with_suffix(".html")), include_plotlyjs="cdn")
+    fig.write_html(keep_previous(base.with_suffix(".html")), include_plotlyjs="cdn")   # an earlier run's file is archived, not overwritten
     print("  HTML:", base.with_suffix(".html").name)
     if no_png:
         return
     try:
-        fig.write_image(str(base.with_suffix(".png")), width=width, height=height, scale=PNG_SCALE)
+        fig.write_image(keep_previous(base.with_suffix(".png")), width=width, height=height, scale=PNG_SCALE)
         print("  PNG: ", base.with_suffix(".png").name)
     except Exception as exc:  # kaleido missing or no browser: the HTML is still written
         print(f"  PNG failed ({type(exc).__name__}: {exc})")
@@ -428,11 +431,11 @@ def wave_colours(waves):
 # Sections moved from script2f-maps.py
 # =============================================================================
 def section_fsis_density(data, no_png):
-    """FSIS establishments per 10,000 residents, 2017-2023 (script2f section 1; four figures)."""
+    """FSIS establishments per 10,000 residents, 2010-2023: all sites and sites that slaughter (script2f section 1)."""
     f = data.fsis[data.fsis["year"].isin(FSIS_YEARS)].copy()
     treatments = {
         "Total FSIS establishments": ("n_sites_fsis", "Z1_fsis_total"),
-        "Slaughterhouse establishments": ("n_type_primary_slaughter_fsis", "Z2_fsis_slaughter"),
+        "Sites that slaughter (unknown activity counted)": (SLAUGHTER, "Z2_fsis_slaughter"),
     }
     for label, (col, stub) in treatments.items():
         f["_v"] = log_per10k(f[col], f["population"])
@@ -441,7 +444,7 @@ def section_fsis_density(data, no_png):
             data,
             panels,
             f"fsis_density_{stub}_by_year",
-            f"{label}: log(establishments per 10,000 residents + 1), 2017-2023",
+            f"{label}: log(establishments per 10,000 residents + 1), {FSIS_YEARS[0]}-{FSIS_YEARS[-1]}",
             data.note(
                 "Source: FSIS establishment records aggregated to county (no plant-level data shown)", data.fsis_sample
             ),
@@ -510,11 +513,11 @@ def section_first_diff(data, no_png):
             None,
         ),
         (
-            "FSIS slaughterhouse-present establishments",
+            "FSIS sites that slaughter (unknown activity counted)",
             data.fsis,
-            "n_type_primary_slaughter_fsis",
+            SLAUGHTER,
             "fsis_slaughter",
-            [2018, 2019, 2020, 2021, 2022, 2023],
+            FSIS_YEARS[1:],
             "Source: FSIS establishment records aggregated to county",
             data.fsis_sample,
         ),
@@ -560,7 +563,7 @@ def section_first_diff(data, no_png):
             no_png=no_png,
         )
     path = MAPS_DIR / figstyle.dated(f"{TAG}_first_diff_year_summary.csv")
-    pd.DataFrame(summaries).to_csv(path, index=False)
+    pd.DataFrame(summaries).to_csv(keep_previous(path), index=False)
     print("  CSV: ", path.name)
 
 
@@ -905,22 +908,23 @@ def section_coverage(data, no_png):
 
 
 def section_fsis_entry(data, no_png):
-    """FSIS slaughterhouse presence and entry, county level, 2017-2023 (map 8). Entry is only observable from 2018."""
+    """FSIS slaughter-site presence, county level, 2010-2023 (map 8): years present and first year present (from 2011)."""
     f = data.fsis[data.fsis["year"].isin(FSIS_YEARS)]
-    pres = (f["n_type_primary_slaughter_fsis"] > 0).groupby(f["fips"])
+    pres = (f[SLAUGHTER] > 0).groupby(f["fips"])
     n_years = pres.sum().astype(float)
-    first = f[f["n_type_primary_slaughter_fsis"] > 0].groupby("fips")["year"].min()
+    first = f[f[SLAUGHTER] > 0].groupby("fips")["year"].min()
     first = first.reindex(n_years.index)
     source = "Source: FSIS establishment records aggregated to county (no plant-level data shown)"
     sample = data.fsis_sample
-    bins = ([0, 2, 4, 6], ["0 years", "1-2 years", "3-4 years", "5-6 years", "All 7 years"])
-    colours = [ZERO] + sample_colorscale(SEQ, [0.2, 0.45, 0.7, 0.95])
+    n_all = len(FSIS_YEARS)
+    bins = ([0, 3, 6, 9, n_all - 1], ["0 years", "1-3 years", "4-6 years", "7-9 years", f"10-{n_all - 1} years", f"All {n_all} years"])
+    colours = [ZERO] + sample_colorscale(SEQ, [0.15, 0.35, 0.55, 0.75, 0.95])
     categorical_map(
         data,
         [("", bin_codes(n_years, bins[0]))],
         list(zip(bins[1], colours)),
         "fsis_entry_years_present",
-        "Years with a slaughterhouse-present FSIS establishment, 2017-2023",
+        f"Years with an FSIS site that slaughters, {FSIS_YEARS[0]}-{FSIS_YEARS[-1]}",
         data.note(source, sample),
         1,
         "Years present",
@@ -933,14 +937,14 @@ def section_fsis_entry(data, no_png):
     cats = (
         [(f"Present in {FSIS_YEARS[0]} (entry date not observed)", "#4d4d4d")]
         + [(f"Enters {y}", c) for y, c in zip(ent, sample_colorscale(SEQ, list(np.linspace(0.05, 0.9, len(ent)))))]
-        + [("No slaughterhouse 2017-2023", ZERO)]
+        + [(f"No site that slaughters, {FSIS_YEARS[0]}-{FSIS_YEARS[-1]}", ZERO)]
     )
     categorical_map(
         data,
         [("", code)],
         cats,
         "fsis_entry_first_year_present",
-        "First year with a slaughterhouse-present FSIS establishment",
+        "First year with an FSIS site that slaughters",
         data.note(source, sample),
         1,
         "First year",
