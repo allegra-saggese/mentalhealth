@@ -215,6 +215,75 @@ Slaughterhouses & Large-plant entry, zone exposure, closures & Last results fram
 \end{frame}
 
 % =====================================================================
+\section{Slaughterhouses: presence of a slaughter site}
+% Tables: generated/fsis__*.tex (script4l-fsis-deck.py from script4k-fsis.py results); maps: generated/assets/fsis_map_* (script1d-maps.py).
+
+\begin{frame}{Slaughterhouses: the model}
+\footnotesize
+\textbf{Treatment (D-84):} $S_{it}=1$ if county $i$ has at least one FSIS site that slaughters in year $t$ (primary slaughter, or activity unknown), 2010--2023; 0 otherwise.\par
+\vspace{6pt}
+\textbf{Model:} counties with and without a slaughter site, in the same state and year,
+\[ y_{it}=\alpha_{s(i)}+\lambda_t+\beta S_{it}+X_{it}'\gamma+\varepsilon_{it}, \]
+state ($\alpha_s$) and year ($\lambda_t$) effects, the eight controls, standard errors clustered by state.\par
+\vspace{6pt}
+\textbf{Why state, not county, effects:} with county effects only the counties whose plant status changes identify $\beta$; state effects compare counties with and without plants inside a state, and year effects absorb the national fall in crime.\par
+\vspace{6pt}
+\textbf{Reading $\beta$:} the gap between plant and non-plant counties after the controls. A comparison, not a causal effect.
+\end{frame}
+
+\begin{frame}{Slaughterhouses: state and year effects}
+\input{generated/fsis__statefe.tex}
+\begin{itemize}\scriptsize\setlength\itemsep{0pt}
+  \item Deaths of despair: 1.6 fewer per 100,000 in slaughter counties (mean 20.7); survives Holm correction across the 7 outcomes.
+  \item Aggravated assault: 2.1 more arrests per 100,000, $p$ = 0.22. The other outcomes are near zero with wide intervals.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Slaughterhouses: spatial checks (1), Conley errors and donuts}
+\input{generated/fsis__spatial.tex}
+\begin{itemize}\scriptsize\setlength\itemsep{0pt}
+  \item Conley errors are close to the clustered ones.
+  \item Dropping nearby no-plant counties: deaths of despair falls to $-$0.10 at 100 km (43 no-plant counties left); crime goes to about zero.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Slaughterhouses: spatial checks (2), plants in neighbouring counties}
+\input{generated/fsis__spatial_lag.tex}
+\begin{itemize}\scriptsize\setlength\itemsep{0pt}
+  \item The own-county gap holds with the neighbours' share added.
+  \item Deaths of despair is also lower where more neighbours have a plant; crime neighbour terms are negative and imprecise.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Slaughterhouses: holding migrant composition fixed}
+\input{generated/fsis__migrant.tex}
+\begin{itemize}\scriptsize\setlength\itemsep{0pt}
+  \item The 2000 shares predict the outcomes, but the slaughter coefficient barely moves: migrant composition is not driving it.
+  \item The shares predate the window, so plants in 2010--2023 cannot have caused them. Crime stays positive and imprecise.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Counties with a slaughter site, by year}
+\fig[0.80]{generated/assets/fsis_map_slaughter_by_year.png}
+\end{frame}
+
+\begin{frame}{Counties with any FSIS site, by year}
+\fig[0.80]{generated/assets/fsis_map_all_sites_by_year.png}
+\end{frame}
+
+\begin{frame}{Change in slaughter sites from the year before}
+\fig[0.80]{generated/assets/fsis_map_slaughter_change.png}
+\end{frame}
+
+\begin{frame}{First year a slaughter site is present}
+\fig[0.80]{generated/assets/fsis_map_first_year.png}
+\end{frame}
+
+\begin{frame}{Years with a slaughter site present}
+\fig[0.80]{generated/assets/fsis_map_years_present.png}
+\end{frame}
+
+% =====================================================================
 \section{Main takeaway}
 
 \begin{frame}{Scorecard: the claim against its own tests}
