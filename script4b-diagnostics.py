@@ -1014,7 +1014,7 @@ def outcome_smoothing():
 # control-groups  (was script4p-control-groups.py; code moved unchanged, renames: main->control_groups, TAG->CG_TAG, build->cg_build, draw->cg_draw, COL->CG_COL, CONTROLS_DIR->CG_DIR)
 # script4p-control-groups.py -- which counties serve as controls under TWFE, Callaway-Sant'Anna and Sun-Abraham, by cohort and year.
 # =============================================================================
-CG_TAG = "4p-controls"
+CG_TAG = "4b-control-groups"
 CG_DIR = os.path.join(output_dir, "controls")
 XCOLS = [f"x{i + 1}" for i in range(len(CONTROLS))]
 FIGURE_OUTCOMES = ["Poor MH Days", "Aggravated Assault", "Deaths of Despair"]
@@ -1142,7 +1142,7 @@ def control_groups():
         t.to_csv(path, index=False)
         print(f"{os.path.basename(path)}: {len(t)} rows")
     fig = cg_draw(tables["cs_cells"], kept)
-    pdf, png = figstyle.save_figure(fig, CG_DIR, f"{CG_TAG}_control_groups_by_cohort")
+    pdf, png = figstyle.save_figure(fig, CG_DIR, f"{CG_TAG}_by_cohort")
     print(f"figure: {pdf.name}, {png.name}")
 
 

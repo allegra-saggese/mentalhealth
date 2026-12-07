@@ -26,7 +26,7 @@ Runtime: `wild` about a minute per bootstrap at 9,999 draws (8 bootstraps); `per
          2,000 draws x 7 outcomes x 2 designs is roughly an hour.
   power        run_power()        placebo power simulation of the large-dairy first-expansion design, Frequent Mental Distress (D-87 draft):
                                   first-expansion years shuffled within state, real outcome kept, power curve, MDE at 80%, size (was script4m-power.py;
-                                  tag 4m-power, kept so existing files and readers are unchanged; run only with --only power; 1,000 draws about 5 minutes)
+                                  tag 4c-power; run only with --only power; 1,000 draws about 5 minutes)
 
 Seeds:   wild 20261022; permutation 20261023 (one stream per design x outcome cell, order-independent); power 20261206.
 """
@@ -223,7 +223,7 @@ def run_permutation(quick, only_design):
 # script4m-power.py -- power of the large-dairy first-expansion design for Frequent Mental Distress, by placebo simulation (D-87 draft).
 # =============================================================================
 POWER_SEED = 20261206
-POWER_TAG = "4m-power"
+POWER_TAG = "4c-power"
 FMD = "Frequent Mental Distress"
 DELTAS = np.arange(0, 401, 10)          # effect sizes simulated, per 100,000
 ALPHA, TARGET = 0.05, 0.80

@@ -6,7 +6,7 @@ script4a-estimates.py -- every design-based estimate of the reported set, in fou
   designs   (was script4a-design-estimates.py)  TWFE grid A1/A2, dairy x FSIS A4, event study A5, Callaway-Sant'Anna A6, LP-DiD A7, VIF audit
   cohorts   (was script4u-did-by-treatment.py)  first expansion and first entry: TWFE, event study, Callaway-Sant'Anna, pre-trend adjustments
   species   (was script4x-species-forest.py)    per-species TWFE and Callaway-Sant'Anna estimates and forest plots (about 25 minutes)
-  windows   (was script4j-measurement-split.py)  headline design on 2010-2023, 2010-2015 and 2016-2023 around the 2016 CDC method break (D-62); tag 4j-split
+  windows   (was script4j-measurement-split.py)  headline design on 2010-2023, 2010-2015 and 2016-2023 around the 2016 CDC method break (D-62); tag 4a-windows
 
 Each section's code is the old script's code, moved unchanged. Outputs go to the flat Data/output/tables/ and figures/ folders,
 named <date>_<tag>_<stem> with tag 4a-designs, 4a-cohorts, 4a-species ("-quick" in --quick runs; naming: packages.py).
@@ -1260,7 +1260,7 @@ def section_windows():
     for k, v in checks.items():
         print(f"  replication {k}: {f.loc[k, 'estimate']:.4f} vs reported {v}")
         assert abs(f.loc[k, "estimate"] - v) < 1e-3, f"full-window {k} does not reproduce the reported estimate"
-    t.to_csv(out_file(tables_dir, "4j-split", f"{TODAY}_split_results.csv"), index=False)
+    t.to_csv(out_file(tables_dir, "4a-windows", f"{TODAY}_split_results.csv"), index=False)
     pd.set_option("display.width", 220)
     print(t.round(3).to_string(index=False))
 

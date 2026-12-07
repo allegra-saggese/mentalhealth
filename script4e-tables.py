@@ -8,9 +8,9 @@ Sections (run in this order; select with --only, e.g. --only tables appendix):
   appendix  one document with every table          (was script4p-full-appendix.py)
   frames    drop-in beamer frames, no verdicts     (was script4q-beamer-frames.py)
   slides    one .tex body per table frame of slides/deck.tex, newest result files (new 2026-10-26, D-56)
-  headline  one CSV of the evidence for and against the headline design, read from the other scripts' newest results; estimates nothing (was script4i-headline-evidence.py; tag 4i-headline)
-  fsis-deck FSIS slide fragments in LATEX_OUT/slides (from the 4k, 4a-species, 4c, 4g, 4b results) and links to the newest 1d maps; needs the 1d PNG maps and script4c --only power for both schemes (was script4l-fsis-deck.py; tag 4l-deck)
-  The default run is tables appendix frames slides; headline and fsis-deck run only when named, after the scripts they read.
+  evidence  one CSV of the evidence for and against the main result (large dairies, Poor MH Days; E2, E3), read from the other scripts' newest results; estimates nothing (was script4i-headline-evidence.py; tag 4e-evidence)
+  fsis-deck FSIS slide fragments in LATEX_OUT/slides (from the 4k, 4a-species, 4c, 4g, 4b results) and links to the newest 1d maps; needs the 1d PNG maps and script4c --only power for both schemes (was script4l-fsis-deck.py; tag 4e-fsis-deck)
+  The default run is tables appendix frames slides; evidence and fsis-deck run only when named, after the scripts they read.
 Reads:    (result CSVs from Data/output/tables/ by section tag, packages.py: 4a-designs, 4b-controls, 4b-balance, ...)
           tables: newest CSVs of script4a (4a-designs)
           appendix: LATEX_OUT/_BODY_balance.tex (script4d), _BODY_regressions.tex (section tables),
@@ -18,7 +18,7 @@ Reads:    (result CSVs from Data/output/tables/ by section tag, packages.py: 4a-
           frames: newest CSVs of script4a and script4b, tables/*_4b-balance_balance_panel.csv (script4b balance)
 Writes:   LATEX_OUT/slides/<section>__<frame>.tex (section slides);  LATEX_OUT/tables/*.tex, _BODY_regressions.tex (reported), _BODY_robustness.tex (cut specifications),
           REGRESSION_TABLES.tex/.pdf; FULL_RESULTS_APPENDIX.tex/.pdf; BEAMER_FRAMES.tex, BEAMER_FRAMES_robustness.tex
-Run:      PYTHONHASHSEED=0 python3 script4e-tables.py [--only tables|appendix|frames|slides|headline|fsis-deck ...]
+Run:      PYTHONHASHSEED=0 python3 script4e-tables.py [--only tables|appendix|frames|slides|evidence|fsis-deck ...]
 Method:   the reported set is REPORT_* in script4_treatment (D-32); the other specifications go to the robustness tables.
 Notes:    some sample figures in frame text are hard-coded and describe the 2026-10-12 run (QA #11).
 """
@@ -1368,16 +1368,16 @@ def slides_section():
 
 
 # =============================================================================
-# headline  (was script4i-headline-evidence.py; code moved unchanged, renames: main->section_headline, OUT->HEADLINE_OUT, DESIGNS->HEADLINE_DESIGNS, ROWS->HEADLINE_ROWS, newest->headline_newest, add->headline_add, estimates->headline_estimates, pretrends->headline_pretrends, honestdid->headline_honestdid, inference->headline_inference, robustness->headline_robustness, specificity->headline_specificity)
+# evidence  (was script4i-headline-evidence.py; code moved unchanged, renames: main->section_evidence, OUT->EVIDENCE_OUT, DESIGNS->EVIDENCE_DESIGNS, ROWS->EVIDENCE_ROWS, newest->evidence_newest, add->evidence_add, estimates->evidence_estimates, pretrends->evidence_pretrends, honestdid->evidence_honestdid, inference->evidence_inference, robustness->evidence_robustness, specificity->evidence_specificity)
 # script4i-headline-evidence.py -- one table of the evidence for and against the headline design (plan 2026-11-23, step 1).
 # =============================================================================
 TODAY = date.today().strftime("%Y-%m-%d")
-HEADLINE_OUT = "Poor MH Days"
-HEADLINE_DESIGNS = {"E2": "first expansion", "E3": "first entry (clean controls)"}
-HEADLINE_ROWS = []
+EVIDENCE_OUT = "Poor MH Days"
+EVIDENCE_DESIGNS = {"E2": "first expansion", "E3": "first entry (clean controls)"}
+EVIDENCE_ROWS = []
 
 
-def headline_newest(tag, pattern):
+def evidence_newest(tag, pattern):
     """Newest file of a script's tag, as (DataFrame, file name). Stops if absent: a missing input must not give a quiet gap in the table."""
     f = out_glob(tables_dir, tag, pattern)
     if not f:
@@ -1385,96 +1385,96 @@ def headline_newest(tag, pattern):
     return pd.read_csv(f[-1]), os.path.basename(f[-1])
 
 
-def headline_add(block, check, design, quantity, value=np.nan, se=np.nan, p=np.nan, reading="", source=""):
-    HEADLINE_ROWS.append(dict(block=block, check=check, design=design, quantity=quantity, value=value, se=se, p=p, reading=reading, source=source))
+def evidence_add(block, check, design, quantity, value=np.nan, se=np.nan, p=np.nan, reading="", source=""):
+    EVIDENCE_ROWS.append(dict(block=block, check=check, design=design, quantity=quantity, value=value, se=se, p=p, reading=reading, source=source))
 
 
-def headline_estimates():
-    h, hs = headline_newest("4a-designs", "*_HEADLINE_twfe_vs_cs.csv")
-    r = h[h.outcome == HEADLINE_OUT].iloc[0]
-    d, ds = headline_newest("4d-estimators", "*_overall_estimates.csv")
-    d = d[(d.outcome == HEADLINE_OUT) & ~d.estimator.str.contains("LP-DiD")]
-    for k, name in HEADLINE_DESIGNS.items():
+def evidence_estimates():
+    h, hs = evidence_newest("4a-designs", "*_HEADLINE_twfe_vs_cs.csv")
+    r = h[h.outcome == EVIDENCE_OUT].iloc[0]
+    d, ds = evidence_newest("4d-estimators", "*_overall_estimates.csv")
+    d = d[(d.outcome == EVIDENCE_OUT) & ~d.estimator.str.contains("LP-DiD")]
+    for k, name in EVIDENCE_DESIGNS.items():
         x = d[d.design == name]
         for _, e in x.iterrows():
             est = e.estimator.replace(" (benchmark)", "").replace(" (static, reference)", "")
             rd = {"Callaway-Sant'Anna": "covariate-adjusted; the reported robust estimator", "TWFE": "static two-way fixed effects; forbidden comparisons possible"}.get(est, "")
-            headline_add("1 estimate", est, k, "overall effect (days)", e.est, e.se, e.p, rd, ds)
-    headline_add("1 estimate", "TWFE, A2 reported spec (full sample)", "E2", "overall effect (days)", r.TWFE_beta, r.TWFE_se, np.nan,
+            evidence_add("1 estimate", est, k, "overall effect (days)", e.est, e.se, e.p, rd, ds)
+    evidence_add("1 estimate", "TWFE, A2 reported spec (full sample)", "E2", "overall effect (days)", r.TWFE_beta, r.TWFE_se, np.nan,
         f"{int(r.n_switchers_TWFE)} switchers; CS/TWFE = {r.ratio_CS_over_TWFE:.2f}; the 4d TWFE row above uses the CS-usable sample (0.096)", hs)
 
 
-def headline_pretrends():
-    j, js = headline_newest("4b-leads", "*_leads_joint_tests.csv")
-    for k in HEADLINE_DESIGNS:
-        x = j[(j.outcome == HEADLINE_OUT) & (j.treatment == k) & (j.design == "event study")].iloc[0]
-        headline_add("2 pre-trends", "TWFE event study, joint test of the 7 leads", k, "joint p", p=x.joint_p, reading="flat" if x.joint_p > 0.1 else "FAILS", source=js)
-    c, cs_ = headline_newest("4a-cohorts", "*_event_study_leads_joint.csv")
-    for _, x in c[c.outcome == HEADLINE_OUT].iterrows():
+def evidence_pretrends():
+    j, js = evidence_newest("4b-leads", "*_leads_joint_tests.csv")
+    for k in EVIDENCE_DESIGNS:
+        x = j[(j.outcome == EVIDENCE_OUT) & (j.treatment == k) & (j.design == "event study")].iloc[0]
+        evidence_add("2 pre-trends", "TWFE event study, joint test of the 7 leads", k, "joint p", p=x.joint_p, reading="flat" if x.joint_p > 0.1 else "FAILS", source=js)
+    c, cs_ = evidence_newest("4a-cohorts", "*_event_study_leads_joint.csv")
+    for _, x in c[c.outcome == EVIDENCE_OUT].iterrows():
         k = "E2" if x.design == "first expansion" else "E3"
-        headline_add("2 pre-trends", f"TWFE leads, adjustment: {x.spec}", k, "joint p", p=x.joint_p, source=cs_)
-    a6, a6s = headline_newest("4a-designs", "*_A6_cs_aggregated.csv")
-    for arm, g in a6[(a6.outcome == HEADLINE_OUT) & (a6.agg_level == "event_time") & (a6.event_time < 0)].groupby("arm"):
+        evidence_add("2 pre-trends", f"TWFE leads, adjustment: {x.spec}", k, "joint p", p=x.joint_p, source=cs_)
+    a6, a6s = evidence_newest("4a-designs", "*_A6_cs_aggregated.csv")
+    for arm, g in a6[(a6.outcome == EVIDENCE_OUT) & (a6.agg_level == "event_time") & (a6.event_time < 0)].groupby("arm"):
         n, s = len(g), int((g.p_state < 0.05).sum())
-        headline_add("2 pre-trends", f"Callaway-Sant'Anna pre-periods significant at 5%, {arm} arm", "E2", f"{s} of {n}", float(s), p=np.nan,
+        evidence_add("2 pre-trends", f"Callaway-Sant'Anna pre-periods significant at 5%, {arm} arm", "E2", f"{s} of {n}", float(s), p=np.nan,
             reading="the covariate-adjusted arm is the reported one" if arm == "covariate-adjusted" else "", source=a6s)
-    e, es = headline_newest("4a-cohorts", "*_cs_aggregated.csv")
-    for (dn, sp), g in e[(e.outcome == HEADLINE_OUT) & (e.agg_level == "event_time") & (e.event_time < 0)].groupby(["design", "spec"]):
-        headline_add("2 pre-trends", f"Callaway-Sant'Anna pre-periods significant at 5%, spec {sp}", "E2" if dn == "first expansion" else "E3",
+    e, es = evidence_newest("4a-cohorts", "*_cs_aggregated.csv")
+    for (dn, sp), g in e[(e.outcome == EVIDENCE_OUT) & (e.agg_level == "event_time") & (e.event_time < 0)].groupby(["design", "spec"]):
+        evidence_add("2 pre-trends", f"Callaway-Sant'Anna pre-periods significant at 5%, spec {sp}", "E2" if dn == "first expansion" else "E3",
             f"{int((g.p_state < 0.05).sum())} of {len(g)}", float((g.p_state < 0.05).sum()), source=es)
 
 
-def headline_honestdid():
-    b, bs = headline_newest("4b-honestdid", "*_honestdid_breakdown.csv")
-    b = b[b.outcome == HEADLINE_OUT]
+def evidence_honestdid():
+    b, bs = evidence_newest("4b-honestdid", "*_honestdid_breakdown.csv")
+    b = b[b.outcome == EVIDENCE_OUT]
     for _, x in b.iterrows():
         k = "E2" if x.design == "first expansion" else "E3"
-        headline_add("3 sensitivity", f"HonestDiD breakdown, {x.target}, {x.restriction}", k, "breakdown M", x.breakdown_M,
+        evidence_add("3 sensitivity", f"HonestDiD breakdown, {x.target}, {x.restriction}", k, "breakdown M", x.breakdown_M,
             reading="zero already inside the set at M = 0" if x.zero_in_set_at_M0 else "result excludes zero at M = 0", source=bs)
 
 
-def headline_inference():
-    w, ws = headline_newest("4c-wild", "*_confirmatory_family.csv")
-    x = w[(w.outcome == HEADLINE_OUT) & (w.treatment_id == "E2")].iloc[0]
-    headline_add("4 inference", "state-clustered p", "E2", "p", x.beta, x.se_state, x.p_state, source=ws)
-    headline_add("4 inference", "wild cluster bootstrap-t p (Webb, 9,999 draws)", "E2", "p", p=x.p_wild, source=ws)
-    headline_add("4 inference", "Romano-Wolf p within outcome (4 treatments)", "E2", "p", p=x.p_romano_wolf_within_outcome, source=ws)
-    headline_add("4 inference", "Holm p over the 8 confirmatory tests", "E2", "p", p=x.p_holm_over_8,
+def evidence_inference():
+    w, ws = evidence_newest("4c-wild", "*_confirmatory_family.csv")
+    x = w[(w.outcome == EVIDENCE_OUT) & (w.treatment_id == "E2")].iloc[0]
+    evidence_add("4 inference", "state-clustered p", "E2", "p", x.beta, x.se_state, x.p_state, source=ws)
+    evidence_add("4 inference", "wild cluster bootstrap-t p (Webb, 9,999 draws)", "E2", "p", p=x.p_wild, source=ws)
+    evidence_add("4 inference", "Romano-Wolf p within outcome (4 treatments)", "E2", "p", p=x.p_romano_wolf_within_outcome, source=ws)
+    evidence_add("4 inference", "Holm p over the 8 confirmatory tests", "E2", "p", p=x.p_holm_over_8,
         reading="does not survive" if x.p_holm_over_8 > 0.05 else "survives", source=ws)
 
 
-def headline_robustness():
-    c, cs_ = headline_newest("4b-control-set", "*_path_summary.csv")
-    x = c[(c.outcome == HEADLINE_OUT) & (c.treatment == "E2")].iloc[0]
-    headline_add("5 robustness", "control set: 8 pre-committed -> all 14", "E2", "change in estimate, %", x.change_0_to_14_pct,
+def evidence_robustness():
+    c, cs_ = evidence_newest("4b-control-set", "*_path_summary.csv")
+    x = c[(c.outcome == EVIDENCE_OUT) & (c.treatment == "E2")].iloc[0]
+    evidence_add("5 robustness", "control set: 8 pre-committed -> all 14", "E2", "change in estimate, %", x.change_0_to_14_pct,
         reading=f"0 -> 8: {x.change_0_to_8_pct:.1f}%; sign flips {int(x.sign_flips_along_path)}", source=cs_)
-    v, vs = headline_newest("4g-division-fe", "*_division_year_results.csv")
-    x = v[(v.outcome == HEADLINE_OUT) & (v.treatment_id == "E2")].iloc[0]
-    headline_add("5 robustness", "Census division x year fixed effects", "E2", "effect (days)", x.beta_division_year, x.se_division_year, x.p_division_year, source=vs)
-    q, qs = headline_newest("4g-conley", "*_conley_results.csv")
-    x = q[(q.outcome == HEADLINE_OUT) & (q.treatment_id == "E2")].iloc[0]
+    v, vs = evidence_newest("4g-division-fe", "*_division_year_results.csv")
+    x = v[(v.outcome == EVIDENCE_OUT) & (v.treatment_id == "E2")].iloc[0]
+    evidence_add("5 robustness", "Census division x year fixed effects", "E2", "effect (days)", x.beta_division_year, x.se_division_year, x.p_division_year, source=vs)
+    q, qs = evidence_newest("4g-conley", "*_conley_results.csv")
+    x = q[(q.outcome == EVIDENCE_OUT) & (q.treatment_id == "E2")].iloc[0]
     for km in (100, 250, 500):
-        headline_add("5 robustness", f"Conley spatial standard error, {km} km", "E2", "effect (days)", x.beta, x[f"se_conley_{km}km"], x[f"p_conley_{km}km"], source=qs)
-    dn, dns = headline_newest("4g-donut", "*_donut_results.csv")
-    for _, x in dn[(dn.outcome == HEADLINE_OUT) & dn.design.isin(HEADLINE_DESIGNS) & dn.radius_km.isin([50, 100])].iterrows():
-        headline_add("5 robustness", f"donut {int(x.radius_km)} km, {x.estimator}", x.design, "effect (days)", x.estimate, x.se, x.p,
+        evidence_add("5 robustness", f"Conley spatial standard error, {km} km", "E2", "effect (days)", x.beta, x[f"se_conley_{km}km"], x[f"p_conley_{km}km"], source=qs)
+    dn, dns = evidence_newest("4g-donut", "*_donut_results.csv")
+    for _, x in dn[(dn.outcome == EVIDENCE_OUT) & dn.design.isin(EVIDENCE_DESIGNS) & dn.radius_km.isin([50, 100])].iterrows():
+        evidence_add("5 robustness", f"donut {int(x.radius_km)} km, {x.estimator}", x.design, "effect (days)", x.estimate, x.se, x.p,
             reading=f"{int(x.never_treated_dropped)} never-treated counties dropped", source=dns)
 
 
-def headline_specificity():
-    s, ss = headline_newest("4a-species", "*_species_results.csv")
-    s = s[(s.outcome == HEADLINE_OUT) & s.estimator.isin(["E2", "CS"])]
+def evidence_specificity():
+    s, ss = evidence_newest("4a-species", "*_species_results.csv")
+    s = s[(s.outcome == EVIDENCE_OUT) & s.estimator.isin(["E2", "CS"])]
     for _, x in s.iterrows():
-        headline_add("6 specificity", f"{x.species}, {x.scope} operations, {"TWFE" if x.estimator == "E2" else "Callaway-Sant'Anna"}", "E2", "effect (days)",
+        evidence_add("6 specificity", f"{x.species}, {x.scope} operations, {"TWFE" if x.estimator == "E2" else "Callaway-Sant'Anna"}", "E2", "effect (days)",
             x.estimate, x.se, x.p, "the headline" if (x.species == "dairy" and x.scope == "large") else "", ss)
 
 
-def section_headline():
-    for f in (headline_estimates, headline_pretrends, headline_honestdid, headline_inference, headline_robustness, headline_specificity):
+def section_evidence():
+    for f in (evidence_estimates, evidence_pretrends, evidence_honestdid, evidence_inference, evidence_robustness, evidence_specificity):
         f()
-    t = pd.DataFrame(HEADLINE_ROWS)
+    t = pd.DataFrame(EVIDENCE_ROWS)
     assert t.groupby("block").size().min() > 0
-    t.to_csv(out_file(tables_dir, "4i-headline", f"{TODAY}_evidence.csv"), index=False)
+    t.to_csv(out_file(tables_dir, "4e-evidence", f"{TODAY}_table.csv"), index=False)
     pd.set_option("display.width", 250, "display.max_colwidth", 70, "display.max_rows", 200)
     print(t.drop(columns="source").round(3).to_string(index=False))
     print(f"\n{len(t)} rows; sources: {sorted(set(t.source))}")
@@ -1641,12 +1641,12 @@ FAMILIES = [   # (label, tag prefixes); the first matching family takes a file
     ("Main designs: 4 treatments $\\times$ 7 outcomes; TWFE, event studies, LP-DiD, Callaway--Sant'Anna", ("4a-designs", "4a-cohorts")),
     ("Other staggered-timing estimators (Sun--Abraham, dCDH, imputation, stacked)", ("4d-",)),
     ("Species and size: dairy, beef, hogs, chickens; large and all sizes", ("4a-species",)),
-    ("Control choice: control-set sweep, covariate sequence, control pre-trends, balance", ("4b-control", "4b-covariate", "4b-balance")),
+    ("Control choice: control-set sweep, covariate sequence, control pre-trends, balance", ("4b-control-set", "4b-controls", "4b-covariate", "4b-balance")),
     ("Pre-trends: lead tests, Callaway--Sant'Anna event time", ("4b-leads", "4g-cs-pretrends")),
     ("Spatial: Conley errors, donuts, spatial Durbin, Gaussian process", ("4g-", "4h-")),
     ("Inference: wild cluster bootstrap, multiple-testing families", ("4c-wild",)),
-    ("Measurement: 2016 data break, outcome smoothing", ("4j-", "4b-outcome")),
-    ("Comparison groups", ("4p-",)),
+    ("Measurement: 2016 data break, outcome smoothing", ("4j-", "4a-windows", "4b-outcome")),
+    ("Comparison groups", ("4p-", "4b-control-groups")),
     ("Slaughterhouses: presence, spatial, migrant controls, CAFO interaction", ("4k-fsis",)),
 ]
 EST_COLS = ("estimate", "beta", "coef", "b_S", "b_SxlogC", "est", "att", "Estimate")
@@ -1787,7 +1787,7 @@ def frag_analysis():
         rows.append(f"Other checks & {other:,}")
     rows.append(f"\\midrule Total estimated coefficients & {sum(count.values()) + other:,}")
     rows.append(f"Placebo re-estimations, random treatment timing (permutation) & {perm:,}")
-    out = out_file(tables_dir, "4l-deck", f"{TODAY}_analysis_inventory.csv")
+    out = out_file(tables_dir, "4e-fsis-deck", f"{TODAY}_analysis_inventory.csv")
     pd.DataFrame({"family": list(count) + ["other", "permutation draws"], "n": list(count.values()) + [other, perm]}).to_csv(out, index=False)
     write_fragment("narr__analysis", rows, "Rows with an estimate in the newest result file of each kind under Data/output/tables "
                    "(event-time and group-time cells counted one by one). Pre-2026-12-04 FSIS designs and QA cross-checks left out. "
@@ -1812,7 +1812,7 @@ def frag_fsis2017():
         g = s if k == "all" else s[s["size"] == k]
         tab.append(dict(size=k, sites=len(g), counties=g["fips_code"].nunique(), **{n: int(g[c].sum()) for n, c in sp.items()}))
     t = pd.DataFrame(tab)
-    out = out_file(tables_dir, "4l-deck", f"{TODAY}_fsis2017_sites.csv")
+    out = out_file(tables_dir, "4e-fsis-deck", f"{TODAY}_fsis2017_sites.csv")
     t.to_csv(out, index=False)
     print(t.to_string(index=False))
     rows = [("\\midrule All sites" if r["size"] == "all" else lab[r["size"]]) + " & " + f"{r['sites']:,} & {r['counties']:,} & "
@@ -1852,7 +1852,7 @@ def frag_data_sources():
                         county_years=int(has.sum()), window_county_years=len(w), counties_ever_positive=pos))
     t = pd.DataFrame(tab)
     t["share"] = t.county_years / t.window_county_years
-    out = out_file(tables_dir, "4l-deck", f"{TODAY}_data_sources_coverage.csv")
+    out = out_file(tables_dir, "4e-fsis-deck", f"{TODAY}_data_sources_coverage.csv")
     t.to_csv(out, index=False)
     print(t.drop(columns="column").to_string(index=False))
     rows, last = [], None
@@ -1890,7 +1890,7 @@ def frag_switchers():
     c["wave"] = c["wave"].fillna(0).astype(int)
     tab = c.groupby("wave").agg(counties=("n", "size"), county_years=("n", "sum")).reset_index()
     tab["role"] = ["never" if w == 0 else ("switcher" if y0 < w <= y1 else "treated before window") for w in tab.wave]
-    out = out_file(tables_dir, "4l-deck", f"{TODAY}_switchers_dairy_e2_fmd.csv")
+    out = out_file(tables_dir, "4e-fsis-deck", f"{TODAY}_switchers_dairy_e2_fmd.csv")
     tab.to_csv(out, index=False)
     print(tab.to_string(index=False))
     lab = {"never": "Never expanded", "switcher": "Switches inside the window", "treated before window": "Treated all window"}
@@ -1909,13 +1909,13 @@ def frag_switchers():
 
 
 def frag_power():
-    """Power of the large-dairy first-expansion design for Frequent Mental Distress: the power-section (4m-power) result files as one
+    """Power of the large-dairy first-expansion design for Frequent Mental Distress: the power-section (4c-power) result files as one
     table (no estimation here). Column 1 is the analytic formula (decomposition file). Columns 2 and 3 are the two placebo
     simulations (summary files): first-expansion years reassigned within state across all sample counties, and across
     never-expanded counties only. Simulated minimum detectable effects sit on the power section's grid of 10 per 100,000."""
-    dec = newest("decomposition.csv", "4m-power").iloc[0]
-    st = newest("summary.csv", "4m-power").iloc[0]
-    cl = newest("summary_clean.csv", "4m-power").iloc[0]
+    dec = newest("decomposition.csv", "4c-power").iloc[0]
+    st = newest("summary.csv", "4c-power").iloc[0]
+    cl = newest("summary_clean.csv", "4c-power").iloc[0]
     assert st.scheme == "state" and cl.scheme == "clean" and st.draws == cl.draws
     assert abs(st.estimate - dec.estimate) < 1e-6 and abs(st.se - dec.se_clustered) < 1e-6      # all three files describe one regression
 
@@ -1942,7 +1942,7 @@ def frag_power():
                    "(column 2) or across never-expanded counties only, estimated on those counties (column 3). Power is the share of "
                    "centred placebo draws, shifted by the effect, that reject at 5\\%, on a grid of 10 per 100,000. Size-corrected: the "
                    "critical value is the 95th percentile of the centred placebo $|t|$. Switchers needed: assumes the SE falls with the "
-                   "square root of the number of switchers. Script4m-power.py.", max_h="0.60",
+                   "square root of the number of switchers. script4c-inference.py --only power.", max_h="0.60",
                    cols=["", "Analytic\\\\formula", "Placebo timing,\\\\all sample counties", "Placebo timing,\\\\never-expanded counties"],
                    align="lccc")
 
@@ -1980,13 +1980,13 @@ def section_fsis_deck():
 
 
 SECTIONS = {"tables": regression_tables, "appendix": full_appendix, "frames": beamer_frames, "slides": slides_section,
-            "headline": section_headline, "fsis-deck": section_fsis_deck}
-DEFAULT_SECTIONS = ["tables", "appendix", "frames", "slides"]   # headline and fsis-deck read other scripts' results (see their banners); run them by name
+            "evidence": section_evidence, "fsis-deck": section_fsis_deck}
+DEFAULT_SECTIONS = ["tables", "appendix", "frames", "slides"]   # evidence and fsis-deck read other scripts' results (see their banners); run them by name
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1], formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--only", nargs="+", choices=list(SECTIONS), help="sections to run (default: tables appendix frames slides; headline and fsis-deck only when named)")
+    ap.add_argument("--only", nargs="+", choices=list(SECTIONS), help="sections to run (default: tables appendix frames slides; evidence and fsis-deck only when named)")
     args = ap.parse_args()
     for name in args.only or DEFAULT_SECTIONS:
         print(f"=== {name}")
