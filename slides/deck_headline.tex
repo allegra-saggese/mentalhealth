@@ -89,7 +89,7 @@
 \begin{itemize}\small\setlength\itemsep{4pt}
   \item \textbf{Dairy timing is coarse.} Operation counts come from the Census of Agriculture, every five years. A county ``first expands'' in a census year even if the expansion happened in the five years before it.
   \item \textbf{The outcome changes method.} The county mental-health series is survey-based before 2016 and CDC model-based after; there is a second change in 2021.
-  \item \textbf{Slaughterhouses are observed only 2017--2023,} so most plant-entry cohorts have one to three pre-years.
+  \item \textbf{Slaughterhouses: we see where FSIS slaughter sites are each year (2010--2023), not who works there,} so worker exposure is not measured.
   \item \textbf{Crime is arrests, not offences,} and its pre-trends fail; it is not part of the headline.
   \item \textbf{Rural counties only,} so a plant in an urban county of a commuting zone is invisible.
 \end{itemize}
@@ -123,20 +123,10 @@ Many tests & Does it survive the family of outcomes and treatments tested? & ``M
 Adjustments & Controls, region-by-year effects, spatial errors, dropping nearby counties & ``What holds up''\\
 Specificity & Is it large dairies only? & ``What holds up''\\
 Measurement & Same on both sides of the 2016 data break? & ``2016 data break''\\
-Slaughterhouses & Large-plant entry, zone exposure, closures & Last results frames\\
+Slaughterhouses & Counties with and without a slaughter site; spatial and migrant checks & Slaughterhouse section\\
 \bottomrule
 \end{tabular}}
 \end{center}
-\end{frame}
-
-\begin{frame}{Slaughterhouse designs, with the rules fixed before results}
-\begin{itemize}\footnotesize\setlength\itemsep{4pt}
-  \item \textbf{Large plant:} an FSIS establishment of size code 4 or 5 (large, very large), 2017--2023.
-  \item \textbf{County entry and exit:} counties without (with) a large plant in 2017; treated from the first year one appears (disappears). \emph{D-63}
-  \item \textbf{Commuting-zone exposure:} treat the zone, so workers living next door count; version A all counties in the zone, version B only counties that never host a plant. \emph{D-64}
-  \item \textbf{Closures:} consolidation means some areas lost plants and jobs. We either drop closure areas from the comparison or control for a closure indicator. \emph{D-65, D-66}
-  \item \textbf{Many plants versus none:} counties with two or more large plants against counties with none; read only if the pre-period test is flat. \emph{D-65}
-\end{itemize}
 \end{frame}
 
 % =====================================================================
@@ -199,19 +189,6 @@ Slaughterhouses & Large-plant entry, zone exposure, closures & Last results fram
   \item Poor MH Days and crime: short-range, mostly noise; Conley errors to 500 km match the clustered ones.
   \item Frequent Mental Distress: long-range, probably from how the CDC series is built.
 \end{itemize}
-\end{frame}
-
-\begin{frame}{Slaughterhouses: every design}
-\input{generated/headline__fsis.tex}
-\end{frame}
-
-\begin{frame}{Slaughterhouses: pre-trends and the closure control}
-\figcols{generated/assets/headline_fsis_event.pdf}{
-\begin{itemize}\setlength\itemsep{4pt}
-  \item Entering counties start \emph{higher} and converge down; the negative post estimates track that.
-  \item Closure control: the entry estimate stays near $-0.05$; counties after a closure do not have more poor mental health days.
-  \item Dropping closure counties flips the sign (+0.124) but fails pre-trends; many-vs-none fails its lead test.
-\end{itemize}}
 \end{frame}
 
 % =====================================================================
@@ -294,7 +271,7 @@ state ($\alpha_s$) and year ($\lambda_t$) effects, the eight controls, standard 
 \begin{itemize}\setlength\itemsep{7pt}
   \item \textbf{Association.} Under TWFE, a first expansion of large dairies goes with about 0.10 more poor mental health days per month; that is robust to controls, region-by-year effects, spatial errors, and specific to large dairies.
   \item \textbf{Not yet causal.} The estimators built for staggered timing give about a third of that and are not significant; half of the Callaway--Sant'Anna pre-periods are not zero; the estimate does not survive correction across tests.
-  \item \textbf{Slaughterhouses.} No causal pattern: entry is wrong-signed and follows a pre-trend, exit is not estimable, closures are not the explanation.
+  \item \textbf{Slaughterhouses.} Counties with a slaughter site have 1.6 fewer deaths of despair per 100,000 than others in the same state and year, not explained by migrant composition; the gap is about zero once no-plant counties within 100 km are dropped. Crime is imprecise. A comparison, not a cause.
   \item \textbf{What would change this.} Finer timing of dairy expansions than the five-year census; an outcome measured the same way across years; worker-level exposure data.
 \end{itemize}
 \end{frame}
@@ -304,7 +281,7 @@ state ($\alpha_s$) and year ($\lambda_t$) effects, the eight controls, standard 
   \item Is ``suggestive association'' an acceptable framing for the headline, or should the paper be descriptive?
   \item Is it worth getting finer dairy timing (for example state permit data) to test the coarse-timing explanation of the pre-period estimates?
   \item Do we pursue a worker-exposure design? It needs employment-share data we do not have.
-  \item Do we drop or reframe the slaughterhouse arm, given no design passes its pre-trend rule?
+  \item Do we present the slaughterhouse arm as a within-state comparison, given that its one significant gap disappears once nearby counties are dropped?
 \end{enumerate}
 \end{frame}
 
@@ -338,8 +315,5 @@ state ($\alpha_s$) and year ($\lambda_t$) effects, the eight controls, standard 
 \src{Arrests, not offences. Pre-trend tests fail for the assault family and the NIBRS total (script4b leads); not part of the headline.}
 \end{frame}
 
-\begin{frame}{Appendix: slaughterhouses on their own, plant count and plant entry}
-\fig[0.55]{generated/assets/forest_slaughterhouse__main.pdf}
-\end{frame}
 
 \end{document}
