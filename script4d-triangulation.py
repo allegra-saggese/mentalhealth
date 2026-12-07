@@ -28,10 +28,9 @@ from scipy.stats import norm
 import estimators as est
 from designs import load_designs, usable_sample
 from estimators import run_cs
-from functions import latest_file_glob
-from packages import out_file, out_glob, out_latest
+from packages import out_file, out_latest
 from script4_treatment import (
-    load_panel, OUTCOMES, CORE_TREATMENTS, CORE_TREATMENT_LABELS, SPEC_EXTRA_REGRESSORS, COVARIATE_ORDER, tables_dir, os, date,
+    load_panel, OUTCOMES, CORE_TREATMENTS, SPEC_EXTRA_REGRESSORS, COVARIATE_ORDER, tables_dir, date,
 )
 
 warnings.filterwarnings("ignore")

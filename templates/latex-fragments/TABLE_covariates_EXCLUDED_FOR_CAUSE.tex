@@ -1,0 +1,57 @@
+% =============================================================================
+% TABLE: Covariates EXCLUDED FOR CAUSE
+% -----------------------------------------------------------------------------
+% Five covariates excluded on SUBSTANTIVE grounds -- collider bias, a spliced
+% measure break, an unusable series, and one with no usable variation.
+% These are NOT coverage exclusions. See CONTROL-DECISION-REGISTER.md, D-29.
+%
+% Generated 2026-09-29.  Requires: booktabs, adjustbox.
+% =============================================================================
+\begin{table}[htbp]
+\centering
+\caption{Covariates excluded \textbf{for cause}}
+\label{tab:excl_cause}
+\begin{adjustbox}{max width=\textwidth, max totalheight=0.58\textheight}
+\begin{tabular}{llp{7.2cm}}
+\toprule
+\textbf{Variable} & \textbf{Ground} & \textbf{Reason} \\
+\midrule
+\texttt{adult\_smoking} &
+  Collider &
+  Responds both to distress (the outcome) and to local economic shocks (the
+  treatment). Conditioning on it induces bias. Also fails the pre-trend test
+  (2 significant pre-period coefficients). \\
+\addlinespace
+\texttt{teen\_births} &
+  Collider &
+  Same causal structure as \texttt{adult\_smoking}. Additionally pooled by CHR
+  over seven years, so untestable in any case. \\
+\addlinespace
+\texttt{access\_to\_healthy\_foods} &
+  Measure break &
+  CHR series splices v030 into v083 at the 2013 release. Two different
+  constructs reported as one variable. \\
+\addlinespace
+\texttt{driving\_alone\_to\_work} &
+  No usable series &
+  No consistent measurement across the panel window; available 2011--2023 only. \\
+\addlinespace
+\texttt{\%\_native\_hawaiian/} &
+  No variation &
+  Negligible population share in non-metropolitan counties; contributes no
+  usable within-county variation. \\
+\texttt{other\_pacific\_islander} & & \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+
+\vspace{0.4em}
+\begin{minipage}{\textwidth}
+\footnotesize
+\textit{Note.} These exclusions are substantive, not empirical: none depends on
+the estimated coefficient, and all were fixed before estimation. A collider is
+excluded because conditioning on a variable caused by both treatment and outcome
+\emph{creates} bias where none existed. Coverage is not a ground for any
+exclusion in this table.
+\end{minipage}
+\end{table}

@@ -48,8 +48,9 @@ MAPS = {"fsis_map_slaughter_by_year": "fsis_density_Z2_fsis_slaughter_by_year.pn
 SRC = []
 
 
-def newest(name):
-    f = out_latest(tables_dir, TAG, f"*_{name}")
+def newest(name, tag=None):
+    """Newest result table of `tag` (default this script's own tag); its file name is recorded for the LaTeX source notes."""
+    f = out_latest(tables_dir, tag or TAG, f"*_{name}")
     SRC.append(os.path.basename(f).replace("_", "\\_"))      # file names go into LaTeX notes
     return pd.read_csv(f)
 
@@ -198,20 +199,14 @@ FAMILIES = [   # (label, tag prefixes); the first matching family takes a file
 EST_COLS = ("estimate", "beta", "coef", "b_S", "b_SxlogC", "est", "att", "Estimate")
 
 
-def newest_tag(tag, pattern):
-    f = out_latest(tables_dir, tag, f"*_{pattern}")
-    SRC.append(os.path.basename(f).replace("_", "\\_"))
-    return pd.read_csv(f)
-
-
 def coef_cell(b, se):
     return num(b), f"({num(se)})"
 
 
 def frag_cafo_species(treat, name, label):
     """Frequent Mental Distress on one treatment, large operations, one column per species (county + year FE)."""
-    d = newest_tag("4a-species", "species_results.csv")
-    sd = newest_tag("4a-species", "outcome_within_sd.csv").set_index("Unnamed: 0")["within_county_sd"][FMD]
+    d = newest("species_results.csv", "4a-species")
+    sd = newest("outcome_within_sd.csv", "4a-species").set_index("Unnamed: 0")["within_county_sd"][FMD]
     q = d[(d.outcome == FMD) & (d.scope == "large") & (d.estimator == treat)].set_index("species").reindex(SPECIES_SHOW)
     rows = coef_rows(label, q["estimate"], q["se"])
     rows += [text_row("$p$-value (state-clustered)", [pval(v) for v in q["p"]]),
@@ -228,7 +223,7 @@ def frag_cafo_species(treat, name, label):
 
 def frag_cafo_outcomes():
     """Large dairy, the three mental-health outcomes, log count and first expansion (the reported A2 cells)."""
-    d = newest_tag("4c-wild", "exploratory_family.csv")
+    d = newest("exploratory_family.csv", "4c-wild")
     outs = ["Poor MH Days", FMD]
     rows = []
     for t, lab in (("T4", "Log(1 + large dairies)"), ("E2", "First expansion of large dairies")):
@@ -246,11 +241,11 @@ def frag_cafo_outcomes():
 
 def frag_robust():
     """Large dairy, Frequent Mental Distress: the checks a referee asks for, log count and first expansion side by side."""
-    w = newest_tag("4c-wild", "confirmatory_family.csv").query("outcome == @FMD").set_index("treatment_id")
-    c = newest_tag("4g-conley", "conley_results.csv").query("outcome == @FMD").set_index("treatment_id")
-    dn = newest_tag("4g-donut", "donut_results.csv").query("outcome == @FMD and design == 'E2' and radius_km == 100")
-    lt = newest_tag("4b-leads", "leads_joint_tests.csv").query("outcome == @FMD").set_index("treatment")
-    sp = newest_tag("4a-species", "species_results.csv").query("outcome == @FMD and species == 'dairy' and scope == 'large'")
+    w = newest("confirmatory_family.csv", "4c-wild").query("outcome == @FMD").set_index("treatment_id")
+    c = newest("conley_results.csv", "4g-conley").query("outcome == @FMD").set_index("treatment_id")
+    dn = newest("donut_results.csv", "4g-donut").query("outcome == @FMD and design == 'E2' and radius_km == 100")
+    lt = newest("leads_joint_tests.csv", "4b-leads").query("outcome == @FMD").set_index("treatment")
+    sp = newest("species_results.csv", "4a-species").query("outcome == @FMD and species == 'dairy' and scope == 'large'")
     cs = sp[sp.estimator == "CS"].iloc[0]
     don = dn[dn.estimator == "TWFE"].iloc[0]
     T = ["T4", "E2"]
@@ -268,7 +263,7 @@ def frag_robust():
 
 
 def frag_interaction():
-    d = newest_tag(TAG, "interaction_cafo.csv")
+    d = newest("interaction_cafo.csv")
     meas = ["Any CAFO", "Large CAFO", "Large dairy CAFO", "Large beef CAFO"]
     q = d[d.outcome == FMD].set_index("cafo_measure").reindex(meas)
     rows = coef_rows("Slaughter site ($S$)", q["b_S"], q["se_S"])
@@ -292,7 +287,7 @@ def frag_interaction():
 
 
 def frag_controls():
-    pt = newest_tag("4b-controls", "control_pretrends.csv").set_index("variable")
+    pt = newest("control_pretrends.csv", "4b-controls").set_index("variable")
     rows = []
     for v in COVARIATE_ORDER[:8]:
         r = pt.loc[v]
@@ -433,7 +428,7 @@ def frag_switchers():
     d = pd.concat([p[["fips", "year", ocol] + COVARIATE_ORDER[:8]], tr[["E2", "add_year"]]], axis=1)
     d = d.dropna(subset=[ocol, "E2"] + COVARIATE_ORDER[:8])
     d = d[d.groupby("fips")["year"].transform("size") > 1]
-    rep = newest_tag("4a-species", "species_results.csv")
+    rep = newest("species_results.csv", "4a-species")
     rep = rep[(rep.outcome == FMD) & (rep.scope == "large") & (rep.species == "dairy") & (rep.estimator == "E2")].iloc[0]
     nsw = int((d.groupby("fips")["E2"].nunique() > 1).sum())
     assert len(d) == rep["N"] and nsw == rep["n_switchers"], (len(d), rep["N"], nsw, rep["n_switchers"])
@@ -465,9 +460,9 @@ def frag_power():
     table (no estimation here). Column 1 is the analytic formula (decomposition file). Columns 2 and 3 are the two placebo
     simulations (summary files): first-expansion years reassigned within state across all sample counties, and across
     never-expanded counties only. Simulated minimum detectable effects sit on script4m's grid of 10 per 100,000."""
-    dec = newest_tag("4m-power", "decomposition.csv").iloc[0]
-    st = newest_tag("4m-power", "summary.csv").iloc[0]
-    cl = newest_tag("4m-power", "summary_clean.csv").iloc[0]
+    dec = newest("decomposition.csv", "4m-power").iloc[0]
+    st = newest("summary.csv", "4m-power").iloc[0]
+    cl = newest("summary_clean.csv", "4m-power").iloc[0]
     assert st.scheme == "state" and cl.scheme == "clean" and st.draws == cl.draws
     assert abs(st.estimate - dec.estimate) < 1e-6 and abs(st.se - dec.se_clustered) < 1e-6      # all three files describe one regression
 

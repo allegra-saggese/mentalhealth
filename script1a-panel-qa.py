@@ -37,7 +37,7 @@ from matplotlib.ticker import StrMethodFormatter
 
 import figstyle
 from functions import latest_file_glob, normalize_panel_key, read_and_prepare, to_numeric_series
-from packages import db_data, figs_dir, tables_dir, tagged
+from packages import db_data, figs_dir, keep_previous, tables_dir, tagged
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Paths and constants (shared set-up, defined once)
@@ -111,7 +111,7 @@ def write_table(frame, stem, index=False):
     """Write a dated CSV to TABLE_DIR and return its path."""
     TABLE_DIR.mkdir(parents=True, exist_ok=True)
     path = TABLE_DIR / tagged(TAG, f"{TODAY}_{stem}.csv")
-    frame.to_csv(path, index=index)
+    frame.to_csv(keep_previous(path), index=index)       # an earlier run's file is archived, not overwritten
     print("Saved:", path)
     return path
 

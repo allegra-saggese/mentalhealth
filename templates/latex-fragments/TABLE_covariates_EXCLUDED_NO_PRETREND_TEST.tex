@@ -1,0 +1,65 @@
+% =============================================================================
+% TABLE: Covariates EXCLUDED because PRE-TRENDS CANNOT BE TESTED
+% -----------------------------------------------------------------------------
+% Five covariates excluded because their source series is rolling or
+% model-smoothed, so a differential pre-trend cannot be detected REGARDLESS OF
+% THE TRUTH. Row cost is measured on the headline sample (Poor MH Days plus
+% non-missing treatment, 34,199 rows), after the step-8 set is already imposed.
+% See CONTROL-DECISION-REGISTER.md, D-29.
+%
+% Generated 2026-09-29.  Requires: booktabs, adjustbox.
+% =============================================================================
+\begin{table}[htbp]
+\centering
+\caption{Covariates excluded because \textbf{pre-trends cannot be tested}}
+\label{tab:excl_pretrend}
+\begin{adjustbox}{max width=\textwidth, max totalheight=0.58\textheight}
+\begin{tabular}{llrp{5.4cm}}
+\toprule
+\textbf{Variable} & \textbf{Source} & \textbf{Rows lost} & \textbf{Why untestable} \\
+\midrule
+\texttt{some\_college} &
+  ACS 5-year & 2{,}336 &
+  Rolling five-year estimate; each value averages the window, so annual movement
+  is mechanical. \\
+\addlinespace
+\texttt{children\_in\_single-} &
+  ACS 5-year & 2{,}336 &
+  Same rolling window. \\
+\texttt{parent\_households} & & & \\
+\addlinespace
+\texttt{\%\_not\_proficient\_} &
+  ACS 5-year & 2{,}336 &
+  Same rolling window. \\
+\texttt{in\_english} & & & \\
+\addlinespace
+\texttt{adult\_obesity} &
+  BRFSS & 0 &
+  Model-based small-area estimate with a three-year lag; smoothing removes the
+  differential trend. \\
+\addlinespace
+\texttt{uninsured\_adults} &
+  SAHIE & 0 &
+  Series begins 2008. \textbf{Weakest case in this table} --- see note. \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+
+\vspace{0.4em}
+\begin{minipage}{\textwidth}
+\footnotesize
+\textit{Note.} A rolling or model-smoothed series cannot exhibit a differential
+pre-trend \emph{regardless of whether one exists}, so including such a variable
+buys an adjustment that cannot be validated. The three ACS measures share one
+window: whichever enters first pays the entire 2{,}336-row cost and the other two
+then appear free, so they stand or fall as a block.
+
+\textit{Caveat, stated rather than hidden.} \texttt{uninsured\_adults} is the
+weakest exclusion here. SAHIE is genuinely annual, begins before the 2010 outcome
+start (so it \emph{is} testable within the window), and costs no observations.
+Its exclusion rests on a mediator argument --- CAFO employment plausibly alters
+insurance coverage --- which is an argument, not a demonstration.
+\texttt{adult\_obesity} is subject to the same ambiguity. A sensitivity adding
+both back is reported separately.
+\end{minipage}
+\end{table}

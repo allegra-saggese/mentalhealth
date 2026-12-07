@@ -545,3 +545,27 @@ def load_county_geojson(merged_dir=None):
             continue
 
     raise RuntimeError("Could not load county GeoJSON from URL or local HTML fallback.")
+
+
+def gini_from_values(values):
+    """Gini coefficient of non-negative values (0 if all zero, NaN if none). Shared by script1b and script1c."""
+    x = np.array(values, dtype=float)
+    x = x[np.isfinite(x) & (x >= 0)]
+    if x.size == 0:
+        return np.nan
+    if np.all(x == 0):
+        return 0.0
+    x = np.sort(x)
+    n = x.size
+    cumx = np.cumsum(x)
+    return (n + 1 - 2 * np.sum(cumx) / cumx[-1]) / n
+
+
+def load_script_module(filename, name=None):
+    """Import a script whose file name has a hyphen (script4g-spillovers.py) as a module, so its samples and fits are the same code."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)
+    spec = importlib.util.spec_from_file_location(name or os.path.splitext(filename)[0].replace("-", "_"), path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m

@@ -43,7 +43,7 @@ import spatial as sp
 from designs import load_designs, usable_sample, cafo_designs, fsis_designs, OUTCOME_WINDOWS, CAFO_TYPES as _TYPES, FSIS_WINDOW, FSIS_COLUMN
 from estimators import clean, conley_se, run_cs
 from packages import db_data, out_file, out_glob, tables_dir
-from script4_treatment import OUTCOMES, COVARIATE_ORDER, CORE_TREATMENTS, SPEC_EXTRA_REGRESSORS, REPORT_TREATMENTS, CENSUS_YEARS
+from script4_treatment import OUTCOMES, COVARIATE_ORDER, CORE_TREATMENTS, SPEC_EXTRA_REGRESSORS, REPORT_TREATMENTS
 
 TODAY = date.today().strftime("%Y-%m-%d")
 CONTROLS = COVARIATE_ORDER[:8]

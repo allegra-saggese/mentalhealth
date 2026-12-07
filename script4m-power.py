@@ -25,7 +25,6 @@ import pandas as pd
 import pyfixest as pf
 import matplotlib
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 from scipy.stats import t as t_dist
 
 import figstyle

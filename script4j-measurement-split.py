@@ -13,11 +13,10 @@ Run:    PYTHONHASHSEED=0 python3 script4j-measurement-split.py     (about 5 minu
 Limits: 2010-2015 holds the 2012 census wave only; 2016-2023 the 2017 and 2022 waves, so the split also separates cohorts (D-62).
 """
 import warnings; warnings.filterwarnings("ignore")
-import importlib.util
-import os
 from datetime import date
 
 import numpy as np
+from functions import load_script_module
 import pandas as pd
 import pyfixest as pf
 
@@ -32,13 +31,6 @@ WINDOWS = {"full 2010-2023": (2010, 2023), "pre-break 2010-2015": (2010, 2015), 
 N_BOOT = 300
 
 
-def _load_g():
-    spec = importlib.util.spec_from_file_location("script4g", os.path.join(os.path.dirname(os.path.abspath(__file__)), "script4g-spillovers.py"))
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    return m
-
-
 def window_sample(Dz, ocol, controls, lo, hi):
     """Design sample inside [lo, hi]: cohorts after hi become untreated (missing cohort), then the shared usable_sample rule (a pre-period is needed)."""
     data = Dz["data"][Dz["data"].year.between(lo, hi)].copy()
@@ -47,7 +39,7 @@ def window_sample(Dz, ocol, controls, lo, hi):
 
 
 def main():
-    g = _load_g()
+    g = load_script_module("script4g-spillovers.py", "script4g")
     ocol, controls, xcols = OUTCOMES[OUT], g.CONTROLS, [f"x{i + 1}" for i in range(len(g.CONTROLS))]
     df, designs, _p, _c = load_designs()
     df, _ = cafo_designs(df, "dairy", "large")

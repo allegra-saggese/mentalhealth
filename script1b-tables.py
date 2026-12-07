@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from packages import os, db_data, codebooks_dir, tables_dir, out_file
-from functions import latest_file_glob, normalize_panel_key, to_numeric_series
+from functions import gini_from_values, latest_file_glob, normalize_panel_key, to_numeric_series
 from script4_treatment import (load_panel, OUTCOMES, TREATMENTS, CONTROL_PRETREAT,
                                CONTROL_COMPREHENSIVE, CONTROL_MEDIATORS, COVARIATE_ORDER,
                                CORE_TREATMENTS, CORE_TREATMENT_LABELS, REPORT_TREATMENTS)
@@ -176,20 +176,6 @@ def summary_statistics(panel_path):
 # =============================================================================
 # 2. CAFO concentration and entry/exit (script2a section 8)
 # =============================================================================
-def gini_from_values(values):
-    """Gini coefficient of non-negative values (0 if all zero, NaN if none)."""
-    x = np.array(values, dtype=float)
-    x = x[np.isfinite(x) & (x >= 0)]
-    if x.size == 0:
-        return np.nan
-    if np.all(x == 0):
-        return 0.0
-    x = np.sort(x)
-    n = x.size
-    cumx = np.cumsum(x)
-    return (n + 1 - 2 * np.sum(cumx) / cumx[-1]) / n
-
-
 def load_cafo_compact(panel_keys):
     """Compact CAFO file restricted to the panel's (fips, year) keys and to the canonical class of each commodity."""
     cafo = pd.read_csv(latest_file_glob(CLEAN_DIR, "*_cafo_ops_by_size_compact.csv"), low_memory=False)

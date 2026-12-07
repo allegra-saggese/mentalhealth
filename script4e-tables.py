@@ -29,7 +29,7 @@ import numpy as np
 import pandas as pd
 
 from script4_treatment import db_data, os, date, LATEX_OUT, REPORT_TREATMENTS, REPORT_CS_ARM
-from packages import tables_dir, figs_dir, maps_dir, out_glob
+from packages import tables_dir, figs_dir, maps_dir, out_glob, keep_previous
 from estimators import INCLUDE_LPDID                      # False: no LP-DiD tables or columns (D-57)
 
 OUT = LATEX_OUT   # output/latex (packages.latex_dir); .tex names are fixed because LaTeX \input's them
@@ -507,6 +507,20 @@ excluded for a stated substantive reason, given in the two tables below.
 """
 
 
+def stage_static_fragments(*dests):
+    """The two excluded-covariate tables (D-29) are hand-written, not generated: the source copies live in
+    templates/latex-fragments/ and are copied into the latex output folder. A differing earlier copy is archived, not overwritten."""
+    import shutil
+    src_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates", "latex-fragments")
+    for dest in dests:
+        src = os.path.join(src_dir, os.path.basename(dest))
+        if not os.path.exists(src):
+            continue
+        if os.path.exists(dest) and open(dest, "rb").read() == open(src, "rb").read():
+            continue
+        shutil.copyfile(src, keep_previous(dest))
+
+
 def full_appendix():
     """Stitch the balance, regression and excluded-covariate fragments into FULL_RESULTS_APPENDIX.tex and compile it."""
     FRAGMENTS = {
@@ -515,6 +529,7 @@ def full_appendix():
         "excl_cause":  os.path.join(OUT, "TABLE_covariates_EXCLUDED_FOR_CAUSE.tex"),
         "excl_pretr":  os.path.join(OUT, "TABLE_covariates_EXCLUDED_NO_PRETREND_TEST.tex"),
     }
+    stage_static_fragments(FRAGMENTS["excl_cause"], FRAGMENTS["excl_pretr"])
     missing = [k for k, v in FRAGMENTS.items() if not os.path.exists(v)]
     if missing:
         raise SystemExit(f"missing fragments: {missing}\nRun the scripts listed in the docstring first.")

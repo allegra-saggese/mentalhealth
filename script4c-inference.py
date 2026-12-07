@@ -38,8 +38,7 @@ import pyfixest as pf
 import inference_tools as it
 from designs import load_designs, usable_sample
 from estimators import clean as _clean
-from functions import latest_file_glob
-from packages import out_file, out_glob, out_latest
+from packages import out_file, out_latest
 from script4_treatment import (
     load_panel, OUTCOMES, CORE_TREATMENTS, SPEC_EXTRA_REGRESSORS, COVARIATE_ORDER, tables_dir,
 )

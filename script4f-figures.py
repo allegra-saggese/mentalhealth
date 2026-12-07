@@ -29,7 +29,6 @@ Run:     PYTHONHASHSEED=0 python3 script4f-figures.py [--only triangulation|trea
 Style:   figstyle.py (Nature/Science), checked with scripts/figure_check.py. Output folders keep their old names so no reader moves.
 """
 import argparse
-import glob
 import os
 import re
 
@@ -40,8 +39,7 @@ import pandas as pd
 import figstyle
 from matplotlib.ticker import MaxNLocator
 from estimators import INCLUDE_LPDID                       # False: LP-DiD is not drawn (D-57); the rows stay in the older result files
-from functions import latest_file_glob
-from packages import out_file, out_glob, out_latest, tagged
+from packages import out_glob, out_latest, tagged
 from script4_treatment import OUTCOMES, figs_dir, tables_dir
 
 # Outcome labels shared by the treatment-by-model and permutation figures.

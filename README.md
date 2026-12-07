@@ -1,7 +1,7 @@
 # Large-Scale Livestock, Slaughterhouse Work, and Mental Health in the US
 
 ## Purpose
-This project combines US health, crime, population, and agriculture data into one large, unbalanced county-year panel covering roughly 2000–2023 (source-dependent). The goal is causal analysis between large-scale livestock operations (farms, slaughter and processing facilities) and mental health outcomes among US agriculture workers, using a repeated cross-section at the county (FIPS) level.
+This project combines US health, crime, population, and agriculture data into one large, unbalanced county-year panel covering roughly 2000–2023 (source-dependent). The goal is causal analysis of large livestock operations (CAFOs) and slaughterhouses (FSIS-inspected establishments) against mental-health, mortality and crime outcomes, at the county (FIPS) level. Estimator definitions are in `METHODS.md`; the reported specification and the decision register are in `CLAUDE.md` and `code-audit/plans/CONTROL-DECISION-REGISTER.md`.
 
 ---
 
@@ -11,7 +11,7 @@ This project combines US health, crime, population, and agriculture data into on
   `pip install -r requirements.txt` or `conda env create -f environment.yml` (the conda file installs Python and then the same pinned `requirements.txt`).
   Key packages: `pandas`, `numpy`, `scipy`, `matplotlib`, `seaborn`, `scikit-learn`, **`pyfixest`** (all estimation), `statsmodels` and `wildboottest` (multiple-testing corrections and wild cluster bootstrap), `requests`, `openpyxl`, `pyarrow`; optional `plotly` + `kaleido` for maps.
 - **R 4.x** only for `R/honestdid.R` (Rambachan–Roth sensitivity analysis): `install.packages("HonestDiD")` (see `r-requirements.txt`).
-- **LaTeX (`pdflatex`)** only for compiling the table and slide fragments written by `script4n`, `script4p` and `script4q`; without it the `.tex` files are still written.
+- **LaTeX (`pdflatex`)** only for compiling the table and slide fragments written by `script4e` and `script4l`; without it the `.tex` files are still written.
 - Shared helpers: `packages.py` (imports and directory definitions) and `functions.py` (FIPS normalization, CSV fallback readers, USDA NASS API wrappers, `latest_file_glob()`, `normalize_panel_key()`, `log_per10k()`, `load_county_geojson()`).
 - **Credentials are read from the environment only, never from code:** `USDA_NASS_API_KEY` (`script0b`, `qa-scripts/pull_2022_cattle_totals.py`) and `HUD_API_TOKEN` (not needed now: the HUD ZIP-county step reads local crosswalk files). Both are free to request from the agencies.
 - `script0c` (Part 2) downloads SAIPE, BLS LAUS, SAHIE and Census PEP directly (no key); the BLS host `download.bls.gov` must be reachable.
@@ -33,14 +33,18 @@ This project combines US health, crime, population, and agriculture data into on
 mentalhealth/
 ├── script0a … script0f-*.py   # Stage 0 — data in: ingestion, cleaning, and the panel build (script0f)
 ├── script1a … script1d-*.py   # Stage 1 — QA, tables, figures, maps (descriptive, before analysis)
-├── first-stage-testing/       # first-phase pilots and test versions, kept for provenance, NOT run (see its README)
-├── script4*.py                # Stage 4 — design-based estimates, tables, slides
-├── functions.py, packages.py  # shared helpers; db_base path lives in packages.py
-├── estimators.py              # shared estimator code: DiD helpers, Callaway–Sant'Anna, LP-DiD, triangulation estimators, Conley
+├── script4_treatment.py, script4*-*.py   # Stage 4 — design-based estimates, tables, slides
+├── packages.py, functions.py  # shared helpers; db_base path and the output-naming rules live in packages.py
+├── designs.py, estimators.py, inference_tools.py, spatial.py, figstyle.py   # shared design, estimator, inference, spatial and figure code
+├── METHODS.md                 # estimator equations and definitions
+├── R/                         # R steps: honestdid.R, NN-RCM fits (run after the matching Python export)
+├── slides/                    # Beamer decks; slides/generated is a link to the Dropbox output/latex/slides folder (git-ignored)
+├── templates/                 # decision record, session log and the two hand-written covariate-exclusion LaTeX tables (latex-fragments/)
+├── tests/                     # test_spatial, test_triangulation, test_inference_tools (run as scripts), test_precommit.sh, compare_outputs.py
 ├── requirements.txt, environment.yml, r-requirements.txt   # pinned environment
 ├── qa-scripts/                # one-off diagnostics (not part of the run order)
-├── code-audit/                # internal documentation: decision logs and model status
-│   └── plans/                 #   dated notes; see "Internal documentation" below
+├── code-audit/plans/          # internal documentation: decision register, run state, dated notes ("Internal documentation" below)
+├── first-stage-testing/       # first-phase pilots, kept for provenance, NOT run (see its README)
 ├── test-dfs/                  # small QA extracts
 └── z-archive/                 # superseded scripts, kept for reference, not run
 ```
@@ -81,24 +85,30 @@ Data/
 **File names.** Every output is `YYYY-MM-DD_<tag>_<stem>.<ext>`, e.g. `tables/2026-10-25_4a-cohorts_static_twfe.csv` or
 `figures/2026-10-26_4f-slides_forest_species_dairy__main.pdf`. The tag names the script and section that wrote the file:
 
-| Tag | Written by | | Tag | Written by |
-|---|---|---|---|---|
-| `0f` | `script0f-generate-panel.py` (ratio flags QA) | | `4b-honestdid` | `R/honestdid.R` |
-| `1a` `1b` `1c` `1d` | `script1a`-`script1d` (all sections) | | `4b-honestdid-inputs` | `script4b --only honestdid` (undated) |
-| `4a-designs` `4a-cohorts` `4a-species` `4a-fsis` | `script4a-estimates.py --only <section>` | | `4c-wild` `4c-permutation` | `script4c-inference.py` |
-| `4b-controls` `4b-leads` `4b-pretrends` `4b-balance` `4b-control-set` | `script4b-diagnostics.py` | | `4d-estimators` `4d-treatment-by-model` | `script4d-triangulation.py` |
-| `4f-triangulation` `4f-treatment-by-model` `4f-permutation` `4f-pretrends` `4f-slides` | `script4f-figures.py` | | `qa-cs-crosscheck` | `qa-scripts/qa_cs_crosscheck.py` |
-| `4g-moran` `4g-donut` `4g-conley` `4g-division-fe` `4g-durbin` | `script4g-spillovers.py` | | `4b-species-counts` `4b-outcome-smoothing` | `script4b --only species-counts outcome-smoothing` |
+| Tag | Written by |
+|---|---|
+| `0f` | `script0f-generate-panel.py` (ratio flags QA) |
+| `1a` `1b` `1c` `1d` | `script1a` to `script1d` (all sections) |
+| `4a-designs` `4a-cohorts` `4a-species` | `script4a-estimates.py --only <section>` |
+| `4b-controls` `4b-leads` `4b-pretrends` `4b-balance` `4b-control-set` `4b-species-counts` `4b-outcome-smoothing` | `script4b-diagnostics.py --only <section>` |
+| `4b-honestdid-inputs` (undated) | `script4b --only honestdid` |
+| `4b-honestdid` | `R/honestdid.R` (descriptors `honestdid_results`, `honestdid_breakdown`) |
+| `4c-wild` `4c-permutation` | `script4c-inference.py` |
+| `4d-estimators` `4d-treatment-by-model` | `script4d-triangulation.py` |
+| `4f-triangulation` `4f-treatment-by-model` `4f-permutation` `4f-pretrends` `4f-slides` | `script4f-figures.py` |
+| `4g-moran` `4g-donut` `4g-conley` `4g-division-fe` `4g-durbin` `4g-cs-pretrends` `4g-interaction` | `script4g-spillovers.py` |
+| `4h-gp` | `script4h-gp.py` |
+| `4i-headline` `4j-split` `4k-fsis` `4m-power` `4p-controls` | `script4i`, `script4j`, `script4k`, `script4m`, `script4p` |
+| `4l-deck` | `script4l-fsis-deck.py` (its inputs are read from the other scripts' tags) |
 
-`--quick` runs add `-quick` to the tag (`4a-cohorts-quick`), so smoke-run files never mix with full runs. `4b-covariate-sequence` is the 09-23
-output of the archived `z-archive/script4b-covariate-sequence.py`. The rule lives in `packages.py` only: scripts build paths with
+**Superseded tags (kept, not produced by the current scripts).** `4a-fsis` (the pre-D-84 FSIS entry designs; the FSIS entry/exit designs were dropped 2026-12-04), `4k-fsis-large`, `4l-fsis-cz`, `4m-fsis-clean`, `4n-fsis-ctrl` (the same dropped designs, written by the archived `z-archive/fsis-4k-4n-pre-merge/`), `4o-headline` (archived script4o), `4b-covariate-sequence` (archived), `qa-cs-crosscheck` (`qa-scripts/`). The tags `4l` and `4m` were used by older scripts with other meanings before 2026-12; files under those tags dated before then are not outputs of the current `script4l` and `script4m`. `script4l` lists the dropped tags in `SUPERSEDED_TAGS` so that it never reads them.
+
+`--quick` runs add `-quick` to the tag (`4a-cohorts-quick`), so smoke-run files never mix with full runs. The rule lives in `packages.py` only: scripts build paths with
 `out_file(folder, tag, name)` and find inputs with `out_latest(folder, tag, pattern)` / `out_glob(...)`; the files in `latex/` keep fixed
 names because LaTeX `\input`s them. The 2026-10-26 move from per-script folders to this layout is recorded file by file in
 `_archive/2026-10-26_layout-migration_MANIFEST.csv`.
 
-**Archiving convention.** Nothing in `Data/output/` is deleted. When a newer dated copy of an output exists, the older copy moves to
-`_archive/<YYYY-MM-DD>_cleanup/` (first done 2026-10-26: 524 files); `out_latest()` always finds the newest copy, which stays in place.
-Outputs of a retired script move to `_legacy/`. `*-quick` files can be moved to `_archive/` after a smoke run.
+**Archiving convention.** Nothing in `Data/output/` is deleted. `keep_previous()` in `packages.py` runs inside `out_file()`: when a script rewrites a same-named file, the earlier copy moves to `_archive/<today>_superseded/` with the time added to its name. When a newer dated copy of an output exists, the older one moves to `_archive/<date>_...` folders (cleanups: 2026-10-26, 2026-12-06 with a file-by-file manifest in `quality_reports/plans/`); `out_latest()` always finds the newest copy, which stays in place. Outputs of a retired script move to `_legacy/`. `*-quick` files can be moved to `_archive/` after a smoke run. Writers that bypass `out_file()` are the fixed-name LaTeX files in `latex/` and the `gp_input.csv` export for R.
 
 ---
 
@@ -139,18 +149,19 @@ The ridge/LASSO pilot (`script3-ridge.py`) and the first single-file model test 
 | Script | Role |
 |--------|------|
 | `script4_treatment.py` | **Shared module** — treatment, sample, outcome and control definitions; the missing-count-is-zero rule (from 2002) is applied in `load_panel` (importable; not run) |
-| `script4a-estimates.py` | **All design-based estimates**, sections `designs` (A2 TWFE headline, A4 dairy × FSIS, A5 event study, A6 Callaway–Sant'Anna; A1 pooled state-FE computed, not reported; A7 LP-DiD off, D-57), `cohorts` (first expansion and **first entry** with the pre-trend adjustments: county trends, state × year FE, baseline characteristics × time polynomial), `species` (per-species TWFE and CS, large and all-sizes counts, forest plots) and `fsis` (slaughterhouses as the treatment; R4 LP-DiD off, D-57). `cohorts` and `species` check themselves against `designs` |
+| `script4a-estimates.py` | **All design-based estimates**, sections `designs` (A2 TWFE headline, A4 dairy × FSIS, superseded by `script4k --only interaction`, kept; A5 event study, A6 Callaway–Sant'Anna; A1 pooled state-FE computed, not reported; A7 LP-DiD off, D-57), `cohorts` (first expansion and **first entry** with the pre-trend adjustments: county trends, state × year FE, baseline characteristics × time polynomial), `species` (per-species TWFE and CS, large and all-sizes counts, forest plots) and `fsis` (superseded: the pre-D-84 FSIS entry designs, tag `4a-fsis`; not part of the run order, all current FSIS estimates are in `script4k`). `cohorts` and `species` check themselves against `designs` |
 | `script4b-diagnostics.py` | Sections `controls` (coverage, causal role and pre-trends of each control; also the lag-level pre-trend coefficients, the correlation among the 8 selected controls and plain-text `.txt` versions of the VIF and control tables), `leads` (outcome pre-trends for T1, T3, T4, E2 and first entry), `pretrends` (raw pre-period paths and straight-line fits for outcomes and controls), `balance` (balance and detectable-effect tables), `control-set` (**how the control set was chosen**: add-one-in, each alone, take-one-out; documents the pre-committed set, does not choose it) and `honestdid` (writes the inputs of the Rambachan–Roth sensitivity analysis; then `Rscript R/honestdid.R`) |
 | `script4c-inference.py` | Sections `wild` (wild cluster bootstrap, Holm, Romano–Wolf within outcome, Benjamini–Hochberg; D-42, D-43) and `permutation` (within-state cohort permutation test; D-47; flags `--design`, `--quick`) |
 | `script4d-triangulation.py` | Sections `estimators` (is the Callaway–Sant'Anna result specific to it? Sun–Abraham, imputation, dCDH, stacked DiD, and LP-DiD only when `INCLUDE_LPDID` is True; D-45 as changed by D-57: 3 of 4 agree; needs R `DIDmultiplegtDYN`) and `treatment-by-model` (every treatment against every model; D-46) |
 | `script4e-tables.py` | Sections `tables` (LaTeX regression tables, no estimation), `appendix` (combined appendix; needs `balance` and `tables` first), `frames` (Beamer drop-in frames) and `slides` (the table fragments of `slides/deck.tex`, plus undated links to the slide figures, in `latex/slides/`) |
-| `script4g-spillovers.py` | **Spatial spillover checks** (D-58), sections `moran` (Moran's I of the A2 residuals and the raw outcome), `donut` (TWFE and Callaway–Sant'Anna after dropping never-treated counties within 50 and 100 km of a treated county), `conley` (spatial standard errors, 100/250/500 km), `division-fe` (Census division × year fixed effects) and `durbin` (spatial Durbin panel model: direct, spillover and total effect; weights W_dist 100 km, W_cz when a commuting-zone crosswalk is in `Data/raw/cz/`). Needs the cached county outlines `Data/clean/geo/*_us_counties.geojson`; uses `spatial.py`; tests in `tests/test_spatial.py`. Sections also `cs-pretrends` (Callaway–Sant'Anna event time) and `interaction` (FSIS × baseline CAFO intensity, D-60). Options `--cafo dairy|beef|cattle|hogs|chickens|aggregate|fsis` (fsis: slaughterhouses in the same five treatment formats, annual 2017–2023) and `--scope large|all` (default dairy / large; other pairs write `__<cafo>_<scope>` files and a failures file; results stored, not yet in the deck, D-59); `W_cz` reads the crosswalk in `Data/raw/cz/` |
+| `script4g-spillovers.py` | **Spatial spillover checks** (D-58), sections `moran` (Moran's I of the A2 residuals and the raw outcome), `donut` (TWFE and Callaway–Sant'Anna after dropping never-treated counties within 50 and 100 km of a treated county), `conley` (spatial standard errors, 100/250/500 km), `division-fe` (Census division × year fixed effects) and `durbin` (spatial Durbin panel model: direct, spillover and total effect; weights W_dist 100 km, W_cz when a commuting-zone crosswalk is in `Data/raw/cz/`). Needs the cached county outlines `Data/clean/geo/*_us_counties.geojson`; uses `spatial.py`; tests in `tests/test_spatial.py`. Sections also `cs-pretrends` (Callaway–Sant'Anna event time) and `interaction` (FSIS × baseline CAFO intensity, D-60; superseded by `script4k --only interaction`, kept). Options `--cafo dairy|beef|cattle|hogs|chickens|aggregate|fsis` (fsis: slaughterhouses in the same five treatment formats, annual 2017–2023) and `--scope large|all` (default dairy / large; other pairs write `__<cafo>_<scope>` files and a failures file; results stored, not yet in the deck, D-59); `W_cz` reads the crosswalk in `Data/raw/cz/` |
 | `script4h-gp.py` | **NN-RCM Gaussian-process diagnostic** (D-61): exports the A2 residuals, then summarises the R fits (`R/nnrcm_sim_check.R`, `R/nnrcm_fit.R`; needs the NNRCM package built outside the repo, `NNRCM_LIB`) into a decay length in km by outcome, series, year and division; changes no estimate |
 | `script4i-headline-evidence.py` | One table of the evidence for and against the headline (large dairies, Poor MH Days; E2, E3), read from the newest result files with each row's source file; estimates nothing |
 | `script4j-measurement-split.py` | Headline design on 2010-2023, 2010-2015 and 2016-2023 (the 2016 CDC method break; D-62); reproduces the reported numbers on the full window |
-| `script4k-fsis.py` | Every FSIS estimate (D-84). Section presence: TWFE of each outcome on FSIS slaughter presence (a county has at least one site that slaughters), 2010-2023, county and year fixed effects, the control set, state-clustered SEs, Holm over 7 outcomes. The earlier entry/exit, zone and closure designs are archived in `z-archive/fsis-4k-4n-pre-merge/` |
+| `script4k-fsis.py` | Every FSIS estimate (D-84). Section presence: TWFE of each outcome on FSIS slaughter presence (a county has at least one site that slaughters), 2010-2023, county and year fixed effects, the control set, state-clustered SEs, Holm over 7 outcomes; other sections `compare`, `statefe`, `spatial`, `sdm`, `migrant` (see the script docstring for each) and `interaction` (FSIS × log(1 + CAFO count) for four CAFO measures, D-86 draft, the one current FSIS × CAFO interaction). The earlier entry/exit, zone and closure designs are archived in `z-archive/fsis-4k-4n-pre-merge/` |
 | `script4m-power.py` | Power of the large-dairy first-expansion design for Frequent Mental Distress by placebo simulation (D-87 draft): first-expansion years shuffled within state, real outcome kept, 1,000 draws, seed 20261206; power curve, MDE at 80%, size. Tag `4m-power` |
-| (archived) `script4o-headline-deck.py` | Advisor-meeting headline deck exhibits; moved to `z-archive/` 2026-12-04, not used |
+| `script4p-control-groups.py` | Which counties serve as controls under TWFE, Callaway–Sant'Anna and Sun–Abraham, by cohort and year (first expansion, large dairy). Tag `4p-controls` |
+| `script4l-fsis-deck.py` | FSIS deck fragments: reads the `4k-fsis` and `4m-power` results and the 1d maps, writes slide tables and notes to `latex/slides` (linked as `slides/generated`), links the newest 1d maps there under undated names. Needs `script1d-maps.py` PNGs and both `script4m-power.py` schemes. Tag `4l-deck` |
 | `script4f-figures.py` | Sections `slides` and `slides-other` (all 15 forest plots, event studies, leads, raw paths, control pre-trends and coverage and the permutation figure redrawn at slide size, 145 x 70 mm, 8 pt; main panels are the three mental-health and mortality outcomes, backup panels the crime outcomes; `Data/output/figures/` (tag `4f-slides`)), and sections `triangulation`, `treatment-by-model` and `permutation`: forest and null-distribution figures read from the result files (the species forest plots are drawn in `script4a-estimates.py --only species`); and the pre-trend figures with dotted straight-line fits, `pretrends-leads` (five treatment formats), `pretrends-controls` (the 8 selected controls on an x-y axis), `pretrends-raw` and `pretrends-controls-raw` (raw paths, treated against never-treated counties), written to `Data/output/figures/` (tag `4f-pretrends`) |
 | `z-archive/script4b-…`, `z-archive/script4c-…` | Earlier run of adding controls in a fixed order and its summary; superseded by the `control-set` section, kept unchanged as the record of the 09-23 run |
 | `estimators.py` | Shared estimator code (DiD helpers, Callaway–Sant'Anna, LP-DiD, stacked, imputation, saturated, dCDH); formerly `did_tools.py` and `did_cs.py` |
@@ -167,16 +178,26 @@ After the panel exists in `Data/merged/` (stages 0–1), the reported results ar
 
 ```bash
 export PYTHONHASHSEED=0
-python3 script4b-diagnostics.py --only controls                      # control roster and pre-trends (other sections read them)
+python3 script1a-panel-qa.py; python3 script1b-tables.py; python3 script1c-figures.py; python3 script1d-maps.py   # stage 1 (1d without --no-png: script4l links the PNG maps)
 python3 script4a-estimates.py                                        # designs (~7 min), cohorts (~30 min), species (~25 min), fsis
-python3 script4b-diagnostics.py --only leads pretrends balance control-set honestdid && Rscript R/honestdid.R   # diagnostics, sensitivity analysis
-python3 script4c-inference.py                                        # wild bootstrap family (~15 min), then permutation tests (~1 h)
-python3 script4d-triangulation.py                                    # estimator triangulation (~20 min), treatment by model (~30 min)
+python3 script4g-spillovers.py; python3 script4k-fsis.py; python3 script4j-measurement-split.py   # spillovers, FSIS presence and interaction, measurement split
+python3 script4b-diagnostics.py --only controls                      # control roster; reads script4a designs output, so it comes after 4a
+python3 script4b-diagnostics.py --only leads pretrends balance control-set species-counts outcome-smoothing honestdid && Rscript R/honestdid.R   # diagnostics, sensitivity analysis
+python3 script4c-inference.py --only wild                            # wild bootstrap family (~15 min)
+python3 script4d-triangulation.py --only estimators                  # estimator triangulation (~20 min)
+python3 script4d-triangulation.py --only treatment-by-model          # (~30 min) reads the estimators output
+python3 script4c-inference.py --only permutation                     # permutation tests (~1 h) read the estimators output
+python3 script4p-control-groups.py; python3 script4h-gp.py --only export
+python3 script4m-power.py; python3 script4m-power.py --scheme clean   # placebo power simulation; script4l needs both schemes
+python3 script4i-headline-evidence.py                             
 python3 script4e-tables.py                                           # tables, then appendix, then Beamer frames
 python3 script4f-figures.py                                          # triangulation, treatment-by-model, permutation and pre-trend figures
 python3 script4f-figures.py --only slides slides-other && python3 script4e-tables.py --only slides   # slide figures and fragments
+python3 script4l-fsis-deck.py                                        # FSIS deck fragments; needs the 1d PNG maps and 4m (both schemes)
 (cd slides && latexmk -xelatex deck.tex)                             # the deck (Gotham theme needs XeLaTeX; `slides/generated` is a link to the Dropbox folder)
 ```
+
+The order above was run end to end on a copy of the 2026-12-04 panel with an empty output tree (2026-12-06 to 07); every step exited 0 except the `script4h-gp.py` R fits (NNRCM not installed; not run). `script4e-tables.py` copies the two hand-written excluded-covariate tables from `templates/latex-fragments/` into the latex output folder.
 
 Each script takes `--only <section> ...` and keeps the flags of the script it replaced (`--quick`, `--no-cs`, `--plot-only`, `--design`, `--outcome`). Outputs carry the tag of the script and section that wrote them (table above); the old-script-to-section map, with the folder each section used before 2026-10-26, is in `code-audit/plans/2026-10-26_SCRIPT-NAME-MAP.md`.
 
@@ -196,17 +217,17 @@ No raw data is stored in this repository (`*.csv` and `*.xlsx` are git-ignored);
 | CDC WONDER deaths of despair (county-year) | `script0c` | Public-use extracts by manual query (annual CSVs); WONDER's data-use restrictions apply, and counts below 10 are suppressed by CDC |
 | FBI UCR / NIBRS annual incident files (arrestee segment) | `script0d` | Public bulk files, manual download to `raw/crime/total-v1` |
 | NCHS urban-rural classification | `script0a` | Public NCHS file, manual download to `raw/nchs` |
-| USDA FSIS establishment data | `script0e`, `fsis-scripts/` | **FOIA response (April 2026), not redistributable**; ZIP-to-county fill uses the HUD USPS crosswalk API (`HUD_API_TOKEN`) |
+| USDA FSIS establishment data | `script0e` (earlier versions in `z-archive/fsis-scripts-pre-combine/`) | **FOIA response (April 2026), not redistributable**; ZIP-to-county fill uses the HUD USPS crosswalk API (`HUD_API_TOKEN`) |
 | SAIPE, BLS LAUS, SAHIE, Census PEP | `script0c` | Public; downloaded automatically |
 
-Replicating without the FSIS file is possible for everything except the slaughterhouse analyses (`script4r` and the FSIS interaction A4).
+Replicating without the FSIS file is possible for everything except the slaughterhouse analyses (`script4k`, `script4l`, the FSIS parts of `script4g` and `script1d`, and the FSIS columns of the panel).
 
 ---
 
 ## Key Design Decisions & Assumptions
 
 ### Rural Filter (primary sample restriction)
-`script0f` retains only county-years where `non_large_metro == 1` per the NCHS 6-level classification (`script0a`). Large central and large fringe metro counties are dropped. All downstream analysis is on this restricted sample (~2,900 counties, ~65,800 county-years in the 2026-09-23 panel).
+`script0f` retains only county-years where `non_large_metro == 1` per the NCHS 6-level classification (`script0a`). Large central and large fringe metro counties are dropped. All downstream analysis is on this restricted sample (2,879 counties, 65,828 county-years in the 2026-12-04 panel).
 
 ### FIPS Normalization
 All sources are normalized to a 5-digit zero-padded string FIPS via `normalize_panel_key()` in `functions.py`. DC is normalized to `11001`. Non-US state codes and territories are dropped.
@@ -223,7 +244,7 @@ The USDA Agricultural Census runs every five years (2002, 2007, 2012, 2017, 2022
 **CAFO values are operation counts, not animal head counts.** Standard transformation for scatter plots and regressions: **log(cafo_total_ops / population × 10,000 + 1)** via `log_per10k()` in `functions.py`.
 
 ### FSIS Panel Separation
-FSIS slaughterhouse data is only available from 2017 onward. To avoid truncating the full time-series, the main `panel.csv` **drops all FSIS columns**. A separate `panel_fsis.csv` covers 2017+ with FSIS columns included. Use `panel.csv` for analyses not requiring FSIS; use `panel_fsis.csv` for slaughterhouse analyses.
+FSIS slaughterhouse data covers 2007 onward (FOIA file). To avoid truncating the full time-series, the main `panel.csv` has **no FSIS columns**; a separate `panel_fsis.csv` (2007–2023, 2,768 counties, 215 columns in the 2026-12-04 build) carries them: sites, six activity types (slaughter only, processing only, both, other, primary slaughter, primary processing), species and size (D-82, D-84). Use `panel.csv` for analyses not requiring FSIS; use `panel_fsis.csv` for slaughterhouse analyses (read through `designs.fsis_designs`).
 
 ### CDC Mortality Suppression
 CDC suppresses crude rates when deaths < 10 per cell. This causes ~85–93% missingness in `crude_rate_*` for rural counties — **this is expected, not a bug**. Raw death counts are always retained. The derived `cdc_in_query` flag distinguishes counties absent from the CDC WONDER download from those explicitly returning Deaths = 0.
@@ -237,8 +258,8 @@ CDC suppresses crude rates when deaths < 10 per cell. This causes ~85–93% miss
 Based on coverage audits (`script1a`):
 - `poor_mental_health_days` (CHR): usable from 2010 onward (~90% fill)
 - `frequent_mental_distress` (CHR): 2016+ only — not suitable for pre-2016 panels
-- FSIS establishments: 2017+ only (use `panel_fsis.csv`)
-- **Recommended window: 2010–2015** (adequate MH coverage, CAFO census year 2012, pre-FSIS)
+- FSIS establishments: 2007+ only (use `panel_fsis.csv`)
+- Estimation windows are stated in each design script's docstring; `designs.OUTCOME_WINDOWS` is for the descriptive figures and maps only. `script4j` compares 2010–2023, 2010–2015 and 2016–2023 around the 2016 CDC method break (D-62). Which window is reported is an open item in `CLAUDE.md` (A21).
 
 ---
 
@@ -246,11 +267,11 @@ Based on coverage audits (`script1a`):
 
 | File | Description |
 |------|-------------|
-| `YYYY-MM-DD_panel.csv` | Full rural panel, all years, **no FSIS columns** — primary analysis file (149 cols, ~65.8k rows, 2000–2023, ~2,900 counties) |
+| `YYYY-MM-DD_panel.csv` | Full rural panel, all years, **no FSIS columns** — primary analysis file (155 cols, 65,828 rows, 2000–2023, 2,879 counties, 2026-12-04 build) |
 | `YYYY-MM-DD_panel_05_10.csv` | Year slice 2005–2010 |
 | `YYYY-MM-DD_panel_10_20.csv` | Year slice 2010–2020 |
 | `YYYY-MM-DD_panel_census_years.csv` | USDA census years only: 2002, 2007, 2012, 2017, 2022 |
-| `YYYY-MM-DD_panel_fsis.csv` | 2017+ with FSIS columns (more columns; FSIS fields added) |
+| `YYYY-MM-DD_panel_fsis.csv` | 2007+ with FSIS columns (215 cols, 46,129 rows in the 2026-12-04 build) |
 
 ### How to load the latest panel
 ```python
@@ -267,4 +288,4 @@ df = normalize_panel_key(df, dropna=True)
 
 ## Internal documentation
 
-`code-audit/plans/` holds dated decision logs and status notes — not reviewer-facing. Start with `CONTROL-DECISION-REGISTER.md` (every control inclusion and exclusion, D-numbered), `2026-09-27_MODEL-NAMING.md` (A/B model IDs) and `2026-09-27_MODEL-RUN-STATE.md` (what was run on which panel). `code-audit/code-audit/` has the data explainer and an HTML code review.
+`code-audit/plans/` holds dated decision logs and status notes — not reviewer-facing. Start with `CONTROL-DECISION-REGISTER.md` (every decision, D-numbered), `2026-09-27_MODEL-NAMING.md` (A/B model IDs), `2026-10-17_MODEL-RUN-STATE.md` (what was run on which panel) and `2026-10-26_SCRIPT-NAME-MAP.md` (old script names to current sections). Run-order and rerun checks are written up under `quality_reports/plans/` (local, git-ignored). `code-audit/code-audit/` has the data explainer and an HTML code review.

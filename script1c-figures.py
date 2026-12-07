@@ -38,7 +38,6 @@ import os
 import re
 import textwrap
 import warnings
-from itertools import combinations
 from pathlib import Path
 
 import matplotlib
@@ -53,7 +52,7 @@ from scipy import stats
 
 import figstyle
 from designs import CONTROL_TYPE, CONTROL_TYPE_COLOUR, FILL_THRESHOLD_PCT, FSIS_COLUMN, FSIS_UNKNOWN, FSIS_WINDOW, OUTCOME_WINDOWS
-from functions import latest_file_glob, log_per10k, normalize_panel_key, to_numeric_series
+from functions import gini_from_values, latest_file_glob, log_per10k, normalize_panel_key, to_numeric_series
 from packages import db_data, figs_dir, keep_previous, tables_dir, tagged
 from script4_treatment import COVARIATE_ORDER
 
@@ -899,18 +898,6 @@ def section_cafo_class_size():
 # =============================================================================
 # cafo-concentration (script2a section 8, plots)
 # =============================================================================
-def gini_from_values(values):
-    x = np.array(values, dtype=float)
-    x = x[np.isfinite(x) & (x >= 0)]
-    if x.size == 0:
-        return np.nan
-    if np.all(x == 0):
-        return 0.0
-    x = np.sort(x)
-    cumx = np.cumsum(x)
-    return (x.size + 1 - 2 * np.sum(cumx) / cumx[-1]) / x.size
-
-
 def section_cafo_concentration():
     """Concentration of operations across counties by commodity and year; entry and exit of large operations."""
     cafo, long = cafo_compact()

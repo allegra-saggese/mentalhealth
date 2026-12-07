@@ -25,11 +25,11 @@ estimates (OUTCOME-SMOOTHING note), so a long fitted range partly reflects the s
 """
 import warnings; warnings.filterwarnings("ignore")
 import argparse
-import importlib.util
 import os
 from datetime import date
 
 import numpy as np
+from functions import load_script_module
 import pandas as pd
 
 from designs import load_designs, cafo_designs
@@ -40,14 +40,6 @@ TODAY = date.today().strftime("%Y-%m-%d")
 GP_DIR = os.path.join(db_data, "clean", "gp")
 R_EARTH = 6371.0088
 UNIT_KM = 100.0                                   # coordinates are written in units of 100 km so the optimiser's starting values (0.5) are on the right scale
-
-
-def _load_g():
-    """script4g-spillovers.py as a module (its file name has a hyphen), so the A2 sample and the TWFE fit are the same code as the Moran section."""
-    spec = importlib.util.spec_from_file_location("script4g", os.path.join(os.path.dirname(os.path.abspath(__file__)), "script4g-spillovers.py"))
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    return m
 
 
 def albers_km(lat, lon, lat1=29.5, lat2=45.5, lat0=37.5, lon0=-96.0):
@@ -63,7 +55,7 @@ def albers_km(lat, lon, lat1=29.5, lat2=45.5, lat0=37.5, lon0=-96.0):
 
 
 def do_export():
-    g = _load_g()
+    g = load_script_module("script4g-spillovers.py", "script4g")
     df, _designs, _p, _c = load_designs()
     df, _ = cafo_designs(df, "dairy", "large")                    # the rebuilt columns equal the panel's (checked in designs.py)
     geo, _D = g.load_geometry(df)

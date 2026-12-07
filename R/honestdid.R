@@ -21,7 +21,7 @@ suppressMessages(library(HonestDiD))
 home <- Sys.getenv("HOME")
 # Output layout (packages.py): flat tables/ folder, script/section in the file name.
 #   inputs  tables/4b-honestdid-inputs_{manifest, <stem>__beta, <stem>__sigma}.csv
-#   outputs tables/<date>_4b-honestdid_{results, breakdown}.csv
+#   outputs tables/<date>_4b-honestdid_honestdid_{results, breakdown}.csv   (tag 4b-honestdid + descriptor honestdid_*, as script4e and script4i read them)
 tab  <- file.path(home, "Dropbox/Mental/Data/output/tables")
 inp  <- function(name) file.path(tab, paste0("4b-honestdid-inputs_", name))
 man  <- read.csv(inp("manifest.csv"), stringsAsFactors = FALSE)
@@ -59,7 +59,7 @@ for (i in seq_len(nrow(man))) {
   cat(sprintf("done %s | %s\n", d$design, d$outcome))
 }
 res <- do.call(rbind, rows)
-write.csv(res, file.path(tab, paste0(today, "_4b-honestdid_results.csv")), row.names = FALSE)
+write.csv(res, file.path(tab, paste0(today, "_4b-honestdid_honestdid_results.csv")), row.names = FALSE)
 
 # breakdown values: smallest M at which the interval contains zero
 bk <- do.call(rbind, lapply(split(res, list(res$design, res$outcome, res$target, res$restriction), drop = TRUE), function(x) {
@@ -70,5 +70,5 @@ bk <- do.call(rbind, lapply(split(res, list(res$design, res$outcome, res$target,
              breakdown_M = if (any(inc)) x$M[which(inc)[1]] else NA_real_,
              grid_max = max(x$M), zero_in_set_at_M0 = inc[1])
 }))
-write.csv(bk, file.path(tab, paste0(today, "_4b-honestdid_breakdown.csv")), row.names = FALSE)
+write.csv(bk, file.path(tab, paste0(today, "_4b-honestdid_honestdid_breakdown.csv")), row.names = FALSE)
 cat("\nwrote results and breakdown to", tab, "\n")

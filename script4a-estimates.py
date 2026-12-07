@@ -25,12 +25,11 @@ import pyfixest as pf
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from scipy.stats import norm as _norm
 
 from estimators import run_cs, clean
 from designs import species_treatments
-from script4_treatment import load_panel, OUTCOMES, COVARIATE_ORDER, figs_dir, tables_dir, os, date
-from packages import out_file, out_glob, out_latest, tagged
+from script4_treatment import load_panel, OUTCOMES, COVARIATE_ORDER, figs_dir, tables_dir, date
+from packages import out_file, out_glob
 
 # ---------------------------------------------------------------------------------------------------------------------
 # section `species` (was script4x-species-forest.py): constants and process-pool workers stay at module level, because
@@ -152,7 +151,6 @@ def section_species():
     Method:  METHODS.md sections 1, 2 and 5. Dairy / large is checked against script4a. Plot x-axis = coefficient / outcome within-county SD.
     """
     if PLOT_ONLY:
-        import glob
         res = pd.read_csv(out_glob(tables_dir, TAG_SP, "*_species_results.csv")[-1])
         sdf = pd.read_csv(out_glob(tables_dir, TAG_SP, "*_outcome_within_sd.csv")[-1], index_col=0).iloc[:, 0]
         for sp in SPECIES:
@@ -182,7 +180,6 @@ def section_species():
         # ---------------- validation: dairy / large against script4_treatment and script4a ----------------
         print("\nVALIDATION  dairy / large")
         print("  treatment variables vs script4_treatment (max abs diff):", {k: float(f"{v:.2e}") if isinstance(v, float) else v for k, v in checks.items()})
-        import glob
         g = out_glob(tables_dir, "4a-designs", "*_A1_A2_treatment_grid.csv")
         cs = out_glob(tables_dir, "4a-designs", "*_A6_cs_aggregated.csv")
         if g:
@@ -1032,7 +1029,6 @@ def section_cohorts():
     Method:  METHODS.md sections 2-3. The first-expansion baseline is checked against script4a; the CS code is in estimators.py.
     """
     import warnings; warnings.filterwarnings("ignore")
-    import glob
     import sys
 
     import numpy as np
@@ -1042,7 +1038,7 @@ def section_cohorts():
 
     from estimators import run_cs, clean, joint_wald, fe_ols, event_study_frame, stars as st
     from designs import load_designs
-    from script4_treatment import OUTCOMES, COVARIATE_ORDER, tables_dir, os, date
+    from script4_treatment import OUTCOMES, COVARIATE_ORDER, tables_dir, date
 
     QUICK = "--quick" in sys.argv
     NO_CS = "--no-cs" in sys.argv
