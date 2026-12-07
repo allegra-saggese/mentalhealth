@@ -6,10 +6,11 @@ script4a-estimates.py -- every design-based estimate of the reported set, in fou
   designs   (was script4a-design-estimates.py)  TWFE grid A1/A2, dairy x FSIS A4, event study A5, Callaway-Sant'Anna A6, LP-DiD A7, VIF audit
   cohorts   (was script4u-did-by-treatment.py)  first expansion and first entry: TWFE, event study, Callaway-Sant'Anna, pre-trend adjustments
   species   (was script4x-species-forest.py)    per-species TWFE and Callaway-Sant'Anna estimates and forest plots (about 25 minutes)
+  windows   (was script4j-measurement-split.py)  headline design on 2010-2023, 2010-2015 and 2016-2023 around the 2016 CDC method break (D-62); tag 4j-split
 
 Each section's code is the old script's code, moved unchanged. Outputs go to the flat Data/output/tables/ and figures/ folders,
 named <date>_<tag>_<stem> with tag 4a-designs, 4a-cohorts, 4a-species ("-quick" in --quick runs; naming: packages.py).
-Run:     PYTHONHASHSEED=0 python3 script4a-estimates.py [--only designs cohorts species]
+Run:     PYTHONHASHSEED=0 python3 script4a-estimates.py [--only designs cohorts species windows]
          flags passed through to the sections: --quick (cohorts, species), --no-cs (cohorts), --plot-only (species), --legacy-grid (designs)
 Order:   designs first (cohorts and species check themselves against its output); the default run does all four in that order.
 Reads:   panel via script4_treatment.load_panel() / designs.load_designs(); Data/merged/*_panel_fsis.csv (designs A4)
@@ -29,6 +30,8 @@ from estimators import run_cs, clean
 from designs import species_treatments
 from script4_treatment import load_panel, OUTCOMES, COVARIATE_ORDER, figs_dir, tables_dir, date
 from packages import out_file, out_glob
+from functions import load_script_module
+from designs import load_designs, cafo_designs, usable_sample
 
 # ---------------------------------------------------------------------------------------------------------------------
 # section `species` (was script4x-species-forest.py): constants and process-pool workers stay at module level, because
@@ -1198,7 +1201,71 @@ def section_cohorts():
 
 
 
-SECTIONS = {"designs": section_designs, "cohorts": section_cohorts, "species": section_species}
+
+
+# =============================================================================
+# windows  (was script4j-measurement-split.py; code moved unchanged, renames: main->section_windows, N_BOOT->SPLIT_N_BOOT, OUT->SPLIT_OUT, WINDOWS->SPLIT_WINDOWS, window_sample->split_window_sample)
+# script4j-measurement-split.py -- the headline design on both sides of the 2016 measurement break (D-62; plan 2026-11-23, step 2).
+# =============================================================================
+
+
+
+SPLIT_OUT = "Poor MH Days"
+SPLIT_WINDOWS = {"full 2010-2023": (2010, 2023), "pre-break 2010-2015": (2010, 2015), "post-break 2016-2023": (2016, 2023)}
+SPLIT_N_BOOT = 300
+
+
+def split_window_sample(Dz, ocol, controls, lo, hi):
+    """Design sample inside [lo, hi]: cohorts after hi become untreated (missing cohort), then the shared usable_sample rule (a pre-period is needed)."""
+    data = Dz["data"][Dz["data"].year.between(lo, hi)].copy()
+    data.loc[data[Dz["cohort"]] > hi, Dz["cohort"]] = np.nan
+    return usable_sample(data, ocol, Dz["treat"], Dz["cohort"], controls)
+
+
+def section_windows():
+    g = load_script_module("script4g-spillovers.py", "script4g")
+    ocol, controls, xcols = OUTCOMES[SPLIT_OUT], g.CONTROLS, [f"x{i + 1}" for i in range(len(g.CONTROLS))]
+    df, designs, _p, _c = load_designs()
+    df, _ = cafo_designs(df, "dairy", "large")
+    geo, _D = g.load_geometry(df)
+    rows = []
+    for wname, (lo, hi) in SPLIT_WINDOWS.items():
+        for dname, Dz in designs.items():
+            tag = "E2" if dname == "first expansion" else "E3"
+            d = split_window_sample(Dz, ocol, controls, lo, hi)
+            treated = d[d.cohort.notna()]
+            info = dict(window=wname, design=tag, counties=int(d.fips.nunique()), treated_counties=int(treated.fips.nunique()),
+                        cohorts=",".join(str(int(c)) for c in sorted(treated.cohort.unique())), n_obs=len(d))
+            if info["treated_counties"] == 0:
+                print(f"  {wname} {tag}: no treated counties, skipped"); continue
+            m = pf.feols("y ~ D + " + " + ".join(xcols) + " | fips + year", data=d, vcov={"CRV1": "state_fips"})
+            t = m.tidy().loc["D"]
+            rows.append({**info, "estimator": "TWFE (design sample)", "estimate": float(t["Estimate"]), "se": float(t["Std. Error"]), "p": float(t["Pr(>|t|)"])})
+            _, agg = run_cs(d, "y", "cohort", xcols, n_boot=SPLIT_N_BOOT, seed=g.CS_SEED)
+            ov = agg[agg.agg_level == "overall_ATT"].iloc[0]
+            from scipy.stats import norm
+            rows.append({**info, "estimator": "Callaway-Sant'Anna", "estimate": float(ov.att), "se": float(ov.se_state), "p": float(2 * norm.sf(abs(ov.att / ov.se_state)))})
+            print(f"  {wname} {tag}: TWFE {rows[-2]['estimate']:+.3f} ({rows[-2]['se']:.3f}), CS {ov.att:+.3f} ({ov.se_state:.3f}); treated {info['treated_counties']}, cohorts {info['cohorts']}")
+        # A2 reported specification (E2, full panel sample)
+        sub, mp = g.a2_sample(df[df.year.between(lo, hi)], geo, ocol, g.TREAT_COL["E2"], [])
+        if sub[mp[g.TREAT_COL["E2"]]].nunique() > 1:
+            m = g.fit_twfe(sub, g.formula(mp, ocol, g.TREAT_COL["E2"], []))
+            b, se, p = g.coef_row(m, mp[g.TREAT_COL["E2"]])
+            rows.append(dict(window=wname, design="E2", estimator="TWFE (A2 reported spec)", estimate=b, se=se, p=p, n_obs=int(m._N),
+                             counties=int(sub.fips.nunique()), treated_counties=np.nan, cohorts=""))
+    t = pd.DataFrame(rows)
+    # replication of the reported numbers on the full window (D-62)
+    f = t[t.window == "full 2010-2023"].set_index(["design", "estimator"])
+    checks = {("E2", "TWFE (A2 reported spec)"): 0.104, ("E2", "Callaway-Sant'Anna"): 0.037, ("E3", "Callaway-Sant'Anna"): 0.026}
+    for k, v in checks.items():
+        print(f"  replication {k}: {f.loc[k, 'estimate']:.4f} vs reported {v}")
+        assert abs(f.loc[k, "estimate"] - v) < 1e-3, f"full-window {k} does not reproduce the reported estimate"
+    t.to_csv(out_file(tables_dir, "4j-split", f"{TODAY}_split_results.csv"), index=False)
+    pd.set_option("display.width", 220)
+    print(t.round(3).to_string(index=False))
+
+
+SECTIONS = {"designs": section_designs, "cohorts": section_cohorts, "species": section_species, "windows": section_windows}
 
 
 def main():

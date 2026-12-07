@@ -11,6 +11,7 @@ script4b-diagnostics.py -- diagnostics of the control set and the event-study de
     honestdid    inputs for the Rambachan-Roth analysis; R/honestdid.R is run afterwards     (was script4w-honestdid-export.py)
     species-counts  number of E2 and E3 events by species and size class, descriptive, no estimation  (new 2026-10-26)
     outcome-smoothing  is the CHR mental-health series model output? spatial reach, dependence on model inputs, shrinkage, breaks  (new 2026-10-30)
+    control-groups  which counties are the controls under TWFE, Callaway-Sant'Anna and Sun-Abraham, by cohort; counts and weights only  (was script4p-control-groups.py)
 
 Reads:   panel via script4_treatment.load_panel() (honestdid: designs.load_designs());
          `leads` and `control-set` read the newest Data/output/tables/*_4b-controls_control_pretrends.csv, which `controls` writes
@@ -49,6 +50,13 @@ from script4_treatment import (
     HEADLINE_TREATMENT, HEADLINE_OUTCOME, CORE_TREATMENTS, CORE_TREATMENT_LABELS,
     SPEC_EXTRA_REGRESSORS, tables_dir, LATEX_OUT,
 )
+from matplotlib.ticker import MaxNLocator
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+import estimators as est
+import figstyle
+from designs import usable_sample
+from packages import output_dir
 
 TODAY = date.today().strftime("%Y-%m-%d")
 CONTROLS = COVARIATE_ORDER[:8]       # the pre-committed control set (step 8)
@@ -1000,7 +1008,145 @@ def outcome_smoothing():
     print(cgs.round(3).to_string(index=False)); print(sh.round(3).to_string(index=False)); print(ar.round(3).to_string(index=False)); print(mc.round(4).to_string(index=False))
 
 
-SECTIONS = ["controls", "leads", "pretrends", "balance", "control-set", "species-counts", "outcome-smoothing", "honestdid"]     # run order: `leads` and `control-set` read `controls`
+
+
+# =============================================================================
+# control-groups  (was script4p-control-groups.py; code moved unchanged, renames: main->control_groups, TAG->CG_TAG, build->cg_build, draw->cg_draw, COL->CG_COL, CONTROLS_DIR->CG_DIR)
+# script4p-control-groups.py -- which counties serve as controls under TWFE, Callaway-Sant'Anna and Sun-Abraham, by cohort and year.
+# =============================================================================
+CG_TAG = "4p-controls"
+CG_DIR = os.path.join(output_dir, "controls")
+XCOLS = [f"x{i + 1}" for i in range(len(CONTROLS))]
+FIGURE_OUTCOMES = ["Poor MH Days", "Aggravated Assault", "Deaths of Despair"]
+CG_COL = {"never": figstyle.PALETTE["blue"], "notyet": figstyle.PALETTE["sky"], "already": figstyle.PALETTE["vermillion"],
+       "cs": figstyle.PALETTE["black"], "sa": figstyle.PALETTE["green"]}
+
+
+def twfe_weights(d):
+    """Residual of the treatment dummy on the control set and county + year fixed effects (Frisch-Waugh-Lovell), aligned to d.
+    pyfixest drops singleton counties, exactly as in the reported TWFE, so those rows get NaN."""
+    fit = pf.feols("D ~ " + " + ".join(XCOLS) + " | fips + year", data=d)
+    kept = fit._data.index
+    assert len(kept) == len(fit.resid()) and kept.isin(d.index).all(), "residuals do not align to the sample"
+    out = pd.Series(np.nan, index=d.index)
+    out.loc[kept] = fit.resid()
+    return out
+
+
+def twfe_pool_rows(d, g):
+    """County-year rows that static TWFE uses as comparison for cohort g's effect (the Goodman-Bacon 2x2 comparisons of g):
+    never treated (every year); later cohorts h > g while still untreated (t < h); earlier cohorts h < g once treated (t >= h),
+    the 'forbidden' comparison. Cohort h > g after h switches, and h < g before h switches, are not comparisons for g's effect
+    (there h is the treated side and g the control)."""
+    return {"never": d[d.cohort.isna()],
+            "notyet": d[(d.cohort > g) & (d.year < d.cohort)],
+            "already": d[(d.cohort < g) & (d.year >= d.cohort)]}
+
+
+def status_pool(d, g, years):
+    """Counties per year in each TWFE comparison type for cohort g (the stacked areas of the figure)."""
+    return {k: x.groupby("year").fips.nunique().reindex(years, fill_value=0) for k, x in twfe_pool_rows(d, g).items()}
+
+
+def cg_build():
+    """One pass over the seven outcomes; returns the five tables and the per-outcome samples needed for the figure."""
+    _, designs, _, _ = load_designs()
+    design = designs["first expansion"]
+    sample, twfe, cs_sum, cs_cells, sa, kept = [], [], [], [], [], {}
+    for okey, ocol in OUTCOMES.items():
+        d = usable_sample(design["data"], ocol, design["treat"], design["cohort"], CONTROLS)
+        cohort_of = d.groupby("fips")["cohort"].first()
+        cohorts = sorted(int(c) for c in cohort_of.dropna().unique())
+        n_by_g = cohort_of.value_counts().sort_index()
+        n_never = int(cohort_of.isna().sum())
+        years = sorted(d.year.unique())
+        kept[okey] = (d, cohorts, years)
+        sample.append(dict(outcome=okey, years=f"{d.year.min()}-{d.year.max()}", counties=len(cohort_of), never_treated=n_never,
+                           **{f"cohort_{int(g)}": int(n) for g, n in n_by_g.items()}))
+
+        # TWFE pool and implied weights ---------------------------------------------------------
+        d = d.copy()
+        d["Dt"] = twfe_weights(d)
+        wsum = d.loc[d.D == 1, "Dt"].sum()
+        for g in cohorts:
+            rows = twfe_pool_rows(d, g)
+            cell = d[(d.cohort == g) & (d.D == 1)]
+            total_rows = sum(len(r) for r in rows.values())
+            twfe.append(dict(outcome=okey, cohort=g, treated=int(n_by_g[g]),
+                             counties_never=rows["never"].fips.nunique(), counties_notyet=rows["notyet"].fips.nunique(),
+                             counties_already=rows["already"].fips.nunique(),
+                             county_years_never=len(rows["never"]), county_years_notyet=len(rows["notyet"]),
+                             county_years_already=len(rows["already"]), share_already=len(rows["already"]) / max(1, total_rows),
+                             weight_share=cell.Dt.sum() / wsum, weight_share_negative=cell.loc[cell.Dt < 0, "Dt"].sum() / wsum))
+            sa.append(dict(outcome=okey, cohort=g, treated=int(n_by_g[g]), counties_never=n_never,
+                           county_years_never=len(d[d.cohort.isna()]), other_cohorts_as_control=0))
+
+        # Callaway-Sant'Anna cells (the repo's own function) -----------------------------------------
+        wide = d.pivot_table(index="fips", columns="year", values="y", aggfunc="first")
+        Xbase = est.base_period_covariates(d, cohorts, XCOLS, wide=wide)
+        pt = pd.DataFrame(est.att_gt_table(wide, cohort_of, cohorts, years, Xbase=Xbase, use_cov=True))
+        if pt.empty:
+            continue
+        pt.insert(0, "outcome", okey)
+        cs_cells.append(pt)
+        for g, s in pt.groupby("cohort"):
+            post, e0 = s[s.event_time >= 0], s[s.event_time == 0]
+            cs_sum.append(dict(outcome=okey, cohort=int(g), treated_in_cells=int(s.n_treated.max()), n_cells=len(s), n_post_cells=len(post),
+                               control_at_e0=int(e0.n_control.iloc[0]) if len(e0) else np.nan,
+                               control_min_post=int(post.n_control.min()) if len(post) else np.nan,
+                               control_max_post=int(post.n_control.max()) if len(post) else np.nan,
+                               control_min_all=int(s.n_control.min()), control_max_all=int(s.n_control.max()), counties_never=n_never))
+    tables = {"sample": pd.DataFrame(sample), "twfe_pool": pd.DataFrame(twfe), "cs_summary": pd.DataFrame(cs_sum),
+              "cs_cells": pd.concat(cs_cells, ignore_index=True), "sa_pool": pd.DataFrame(sa)}
+    return tables, kept
+
+
+def cg_draw(cs_cells, kept):
+    """3 x 3 grid: rows = outcomes, columns = cohorts; stacked TWFE pool by status, CS n_control, Sun-Abraham controls, by calendar year."""
+    figstyle.apply_style()
+    fig, axes = figstyle.new_grid(len(FIGURE_OUTCOMES), 3, width="double", height_mm=150.0)
+    for r, okey in enumerate(FIGURE_OUTCOMES):
+        d, cohorts, years = kept[okey]
+        for c in range(3):
+            ax = axes[r, c]
+            if c >= len(cohorts):
+                ax.axis("off")
+                continue
+            g = cohorts[c]
+            pool = status_pool(d, g, years)
+            ax.stackplot(years, pool["never"], pool["notyet"], pool["already"], colors=[CG_COL["never"], CG_COL["notyet"], CG_COL["already"]],
+                         alpha=0.35, linewidth=0)
+            cs = cs_cells[(cs_cells.outcome == okey) & (cs_cells.cohort == g)].sort_values("year")
+            ax.plot(cs.year, cs.n_control, color=CG_COL["cs"], marker="o", ms=2)
+            ax.plot(years, pool["never"], color=CG_COL["sa"], ls="--")
+            ax.axvline(g, color="grey", lw=0.5, ls=":")
+            ax.set_title(f"{okey}, cohort {g} ({d[d.cohort == g].fips.nunique()} treated)", loc="left", fontsize=6.5)
+            ax.xaxis.set_major_locator(MaxNLocator(integer=True, nbins=5))
+            ax.set_ylim(0, None)
+            if c == 0:
+                ax.set_ylabel("Counties")
+            if r == len(FIGURE_OUTCOMES) - 1:
+                ax.set_xlabel("Year")
+    handles = [Patch(fc=CG_COL["never"], alpha=0.35), Patch(fc=CG_COL["notyet"], alpha=0.35), Patch(fc=CG_COL["already"], alpha=0.35),
+               Line2D([], [], color=CG_COL["cs"], marker="o", ms=2), Line2D([], [], color=CG_COL["sa"], ls="--")]
+    labels = ["TWFE pool: never treated", "TWFE pool: not yet treated", "TWFE pool: already treated (forbidden)",
+              "Callaway-Sant'Anna n_control (outcome in t and g-1)", "Sun-Abraham controls (never treated)"]
+    fig.legend(handles, labels, loc="outside lower center", ncol=3)
+    return fig
+
+
+def control_groups():
+    tables, kept = cg_build()
+    for name, t in tables.items():
+        path = out_file(CG_DIR, CG_TAG, f"{figstyle.dated(name)}.csv")
+        t.to_csv(path, index=False)
+        print(f"{os.path.basename(path)}: {len(t)} rows")
+    fig = cg_draw(tables["cs_cells"], kept)
+    pdf, png = figstyle.save_figure(fig, CG_DIR, f"{CG_TAG}_control_groups_by_cohort")
+    print(f"figure: {pdf.name}, {png.name}")
+
+
+SECTIONS = ["controls", "leads", "pretrends", "balance", "control-set", "species-counts", "outcome-smoothing", "honestdid", "control-groups"]     # run order: `leads` and `control-set` read `controls`
 
 
 def main():
@@ -1028,6 +1174,8 @@ def main():
             species_counts()
         elif s == "outcome-smoothing":
             outcome_smoothing()
+        elif s == "control-groups":
+            control_groups()
         else:
             honestdid()
 
