@@ -1,0 +1,309 @@
+% deck_research_talk.tex -- research-talk deck: motivation, question, setting, data, design, CAFO results on Frequent Mental Distress,
+% robustness, extension to the FSIS slaughterhouse data, timeline. Built 2026-12-06; deck_headline.tex and deck_narrative.tex unchanged.
+% Exhibits: generated/narr__*.tex and generated/fsis__migrant.tex (script4l-fsis-deck.py); maps generated/assets/*.png (script1d-maps.py);
+% figures generated/assets/*.pdf (script4f-figures.py). Numbers in bullets quote the table on the same frame.
+% Compile: xelatex deck_research_talk.tex (Gotham theme).
+\documentclass[aspectratio=169]{beamer}
+\usetheme{gotham}
+\gothamset{colorset=anthracite}
+\gothamset{background=transparent}
+\gothamset{progressbar position=foot, progressbar style=rounded box,
+           progressbar advancement=brlt, numbering=totalframenumber}
+\boolfalse{sectionContent}
+\gothamset{partframe default=false}   % \appendix starts a part; no part page
+\setbeamerfont{itemize/enumerate body}{size=\small}
+\setbeamerfont{itemize/enumerate subbody}{size=\footnotesize}
+
+\usepackage{booktabs,array,adjustbox,multirow,graphicx,amsmath,amssymb,tikz,colortbl,appendixnumberbeamer}
+\definecolor{colhl}{HTML}{FFF1C2}   % shading for the column the talk focuses on
+\makeatletter\@ifundefined{appendixtotalframenumber}{}{\ifnum\appendixtotalframenumber=0 \gdef\appendixtotalframenumber{1}\fi}\makeatother % first pass: avoid 0 in the progress-bar ratio
+\usetikzlibrary{arrows.meta}
+
+\newcommand{\fig}[2][0.42]{\begin{center}\includegraphics[width=\textwidth,height=#1\textheight,keepaspectratio]{#2}\end{center}}
+\newcommand{\src}[1]{{\tiny #1\par}}
+\newcommand{\go}[2]{\hyperlink{#1}{\beamergotobutton{#2}}}          % button to an appendix frame
+\newcommand{\back}[1]{\hfill\hyperlink{#1}{\beamerreturnbutton{Back}}} % return button on the appendix frame
+
+\defbeamertemplate{title page}{}{\centering{\huge \inserttitle}\\[0.6em]{\large \insertsubtitle}\\[1em]{\large \insertauthor}\\[1em]{\insertdate}}
+\title{Industrial Agriculture and Rural Mental Health}
+\subtitle{Large animal operations, slaughterhouses, and frequent mental distress in U.S.\ counties}
+\author{Allegra Saggese for Professors Galina Hale, Hanna Kim}
+\date{\today}
+
+\begin{document}
+
+\begin{frame}\titlepage\end{frame}
+
+% =====================================================================
+\begin{frame}{Motivation}
+\setbeamerfont{itemize/enumerate body}{size=\footnotesize}
+\begin{itemize}\setlength\itemsep{1pt}
+  \item \textbf{The work.} A review of 14 studies finds that slaughterhouse workers have more depression and anxiety, and more violence-supportive attitudes (Slade and Alleyne 2021).
+  \item \textbf{Well-being.} Across 44 occupations in Denmark, slaughterhouse workers report lower physical and psychological well-being (Baran et al.\ 2016); serious psychological distress was 4.4\% at one U.S.\ beef plant against 3.6\% nationally (Leibler et al.\ 2017).
+  \item \textbf{Aggression.} Australian meatworkers score above the general community on propensity for aggression; farmers score below it (Richards, Signal and Taylor 2013).
+  \item \textbf{Scale.} Large confined animal feeding operations (CAFOs) are about 5\% of U.S.\ animal operations but produce more than half of food animals (Gurian-Sherman 2008); federally inspected cattle plants fell from 1,012 to 592 between 1991 and 2007 (Saitone et al.\ 2023).
+  \item \textbf{The gap.} The evidence comes from small, single-site samples; the review concludes the designs ``do not allow us to infer causality'' (Slade and Alleyne 2021).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Research question}
+% Placeholder: the author writes this frame.
+\vfill
+\begin{center}\Large Does working in industrial agriculture decrease an individual's mental well-being?\end{center}
+\vfill
+\end{frame}
+
+\begin{frame}{Setting: livestock operations by species, 2007 and 2012}
+\fig[0.80]{generated/assets/cafo_species_2007_2012.png}
+\end{frame}
+
+\begin{frame}[label=data]{Data}
+\setbeamerfont{itemize/enumerate body}{size=\footnotesize}
+\begin{itemize}\setlength\itemsep{1pt}
+  \item \textbf{USDA Census of Agriculture.} Livestock operations by county, species and herd size; censuses 2002--2022, carried forward between waves.
+  \item \textbf{County Health Rankings.} Poor mental health days a month (2010--2023); frequent mental distress, adults with 14 or more poor days a month, per 100,000 (2016--2023).
+  \item \textbf{CDC.} Deaths of despair (drug, alcohol and suicide deaths) per 100,000, 2002--2020.
+  \item \textbf{Panel.} 2,879 rural U.S.\ counties, 2000--2023. \go{data_cov}{Each source in detail}
+\end{itemize}
+\vspace{-2pt}
+\centering
+\begin{tikzpicture}[scale=0.8, transform shape, font=\scriptsize, >=Stealth,
+    sp/.style={draw, rounded corners=2pt, minimum width=2.1cm, minimum height=0.42cm, fill=gray!10},
+    cell/.style={draw, minimum width=1.05cm, minimum height=0.42cm},
+    stage/.style={draw, rounded corners=2pt, align=center, text width=3.3cm, minimum height=1.2cm, fill=gray!5}]
+  \node[font=\scriptsize\bfseries] at (0,2.25) {1. Species};
+  \foreach \s [count=\i] in {Dairy (milk cows), Beef (beef cows), Hogs, Chickens (layers)}
+    \node[sp] (s\i) at (0,{1.95-0.52*\i}) {\s};
+  \node[stage] (rule) at (3.75,0.65) {\textbf{2. Size by head count}\\USDA inventory bins, cut at the bin nearest EPA's CAFO size classes};
+  \node[font=\scriptsize\bfseries] at (9.15,2.25) {3. Size $\times$ species};
+  \foreach \c [count=\j] in {Small, Medium, Large}
+    \node[font=\scriptsize] at ({6.95+1.1*\j},1.86) {\c};
+  \foreach \i in {1,...,4}{
+    \node[cell, fill=gray!8]  at (8.05,{1.95-0.52*\i}) {};
+    \node[cell, fill=gray!30] at (9.15,{1.95-0.52*\i}) {};
+    \node[cell, fill=gray!60] at (10.25,{1.95-0.52*\i}) {};}
+  \node[align=left, font=\scriptsize] at (12.05,0.65) {\textbf{= 12 classes}\\(4 species\\$\times$ 3 sizes)};
+  \draw[->, thick] (1.15,0.65) -- (rule.west);
+  \draw[->, thick] (rule.east) -- (7.45,0.65);
+\end{tikzpicture}
+\end{frame}
+
+\begin{frame}[label=setup]{Empirical setup}
+\footnotesize
+\textbf{Two-way fixed effects (TWFE):}
+\[ y_{it}=\alpha_i+\delta_t+\beta D_{it}+X_{it}'\gamma+\varepsilon_{it} \]
+county ($\alpha_i$) and year ($\delta_t$) effects; $X_{it}$ the eight controls; standard errors clustered by state.\par
+\vspace{6pt}
+\textbf{Treatment $D_{it}$, two versions:}
+\begin{itemize}\footnotesize\setlength\itemsep{2pt}
+  \item Log count: $\log(1+\text{large operations})$ in the county, with log population added.
+  \item First expansion: 1 from the first census year in which the county's count of large operations rises.
+\end{itemize}
+\vspace{6pt}
+\go{tw_cs}{TWFE against Callaway--Sant'Anna}\quad \go{controls}{How the controls were chosen}
+\end{frame}
+
+% =====================================================================
+% --- Results: large livestock operations ---
+
+\begin{frame}[label=cafo_t4]{Frequent mental distress and the log count of large operations}
+\input{generated/narr__cafo_t4.tex}
+\begin{itemize}\scriptsize\setlength\itemsep{0pt}
+  \item Dairy: 172 more adults per 100,000 with frequent mental distress per unit of log count ($p$ = 0.055), 0.09 within-county SD.
+  \item Beef, hogs and chickens: small and not distinguishable from zero. \go{dairy_size}{Large against all-size dairy}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Frequent mental distress and the first expansion of large operations}
+\input{generated/narr__cafo_e2.tex}
+\begin{itemize}\scriptsize\setlength\itemsep{0pt}
+  \item Dairy: 148 more per 100,000 after a county's first expansion ($p$ = 0.043), 0.08 within-county SD.
+  \item Hogs $-131$ ($p$ = 0.10); beef and chickens near zero with wide intervals.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Who identifies the dairy first-expansion estimate}
+\input{generated/narr__switchers.tex}
+\begin{itemize}\scriptsize\setlength\itemsep{0pt}
+  \item The estimate rests on the 146 switchers; the 420 counties treated all window add no change in treatment.
+  \item Power is a concern: the smallest effect this design detects 80\% of the time is about 203 per 100,000 ($2.86 \times$ SE 71); at the estimate of 148, power is about one half. Roughly twice as many switchers would be needed.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[label=dairy_outcomes]{Large dairies and the two mental-health outcomes}
+\input{generated/narr__cafo_outcomes.tex}
+\begin{itemize}\scriptsize\setlength\itemsep{0pt}
+  \item Poor mental health days rise under both treatments: 0.15 days per month for the log count ($p$ < 0.001), 0.10 after a first expansion ($p$ = 0.019). \go{treat_grid}{Every treatment definition}
+\end{itemize}
+\end{frame}
+
+\begin{frame}[label=robust]{Robustness and limitations: large dairies, frequent mental distress}
+\input{generated/narr__robust.tex}
+\begin{itemize}\scriptsize\setlength\itemsep{0pt}
+  \item Holds with spatial (Conley) errors and when nearby untreated counties are dropped; the joint test of the leads does not reject ($p$ 0.15--0.19).
+  \item Weakens with few-cluster inference (wild bootstrap $p$ about 0.06), across the 8 tests (Holm 0.27), and under Callaway--Sant'Anna (51, not significant). \go{es}{Event studies}
+  \item Per 10,000 residents: 62 (SE 38, $p$ = 0.11); poor mental health days 0.042 ($p$ = 0.031). Not adjusted for population change, so the measure also rises where population falls. \go{treat_grid}{Every treatment definition}
+\end{itemize}
+\end{frame}
+
+% =====================================================================
+% --- Extension to novel data: slaughterhouses ---
+
+\begin{frame}[label=fsis]{Novel data: every federally inspected slaughterhouse}
+\begin{itemize}\setlength\itemsep{7pt}
+  \item \textbf{Source.} USDA Food Safety and Inspection Service (FSIS) establishment records, compiled from FOIA requests: every federally inspected meat and poultry site, 2007--2025.
+  \item \textbf{Window.} The analysis uses 2010--2023, the years the outcomes cover.
+  \item \textbf{Classification.} Activity and volume are hard to classify before 2017 (activity text only); from 2017 each site has a size code, species slaughtered and activity. We use 2017 to describe the sites.
+\end{itemize}
+\vspace{6pt}
+\go{fsis_rules}{How sites are classified}\quad \go{fsis2017}{2017 sites by size and species}
+\end{frame}
+
+\begin{frame}{Years with a slaughter site present}
+\fig[0.80]{generated/assets/fsis_map_years_present.png}
+\end{frame}
+
+\begin{frame}{Slaughter sites, holding migrant composition fixed}
+\input{generated/narr__migrant.tex}
+\begin{itemize}\scriptsize\setlength\itemsep{0pt}
+  \item Six of seven outcomes: no difference between counties with and without a slaughter site, with every migrant control.
+  \item Deaths of despair is the exception: about 1.7 fewer per 100,000, unchanged across the migrant controls.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[label=interaction]{Slaughter sites and CAFOs together}
+\vspace{-4pt}
+{\centering\footnotesize
+$y_{it}=\alpha_s+\lambda_t+\beta_1 S_{it}+\beta_2 L_{it}+\beta_3\, S_{it}\times L_{it}+X_{it}'\gamma+\varepsilon_{it},\qquad L_{it}=\log(1+\text{CAFOs}_{it})$\par}
+\vspace{4pt}
+\input{generated/narr__interaction.tex}
+\begin{itemize}\scriptsize\setlength\itemsep{0pt}
+  \item Large beef: the slaughter-site gap grows by 70 per 100,000 per unit of log large-beef CAFOs ($p$ = 0.014).
+  \item Large dairy negative ($p$ = 0.032); others null; none survives correction across 7 outcomes. \go{interaction_all}{All outcomes}
+\end{itemize}
+\end{frame}
+
+% =====================================================================
+% --- Takeaways and next steps ---
+
+\begin{frame}{Takeaways}
+\begin{itemize}\setlength\itemsep{6pt}
+  \item \textbf{Large dairies.} Counties that add large dairies report more frequent mental distress and more poor mental health days under TWFE; beef, hogs and chickens do not show it.
+  \item \textbf{How strong.} The dairy result holds with spatial errors and flat leads, but not with correction across tests or under Callaway--Sant'Anna.
+  \item \textbf{Slaughterhouses.} No difference in mental distress or crime between counties with and without a slaughter site; deaths of despair are lower.
+  \item \textbf{Together.} Slaughter sites and CAFOs show no clear interaction.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Next steps and timeline}
+\begin{itemize}\setlength\itemsep{8pt}
+  \item \textbf{Winter 2027.} Graduate student researcher (GSR) appointment to start drafting the paper; results are finalized.
+  \item \textbf{Winter 2027.} Brown bag presentation of the paper.
+  \item \textbf{Spring 2027.} Submission; target journals \emph{Nature}, \emph{Science} or \emph{JAERE}.
+\end{itemize}
+\end{frame}
+
+% =====================================================================
+% --- Appendix ---
+\appendix
+
+% --- Results appendix (buttons on the dairy result slides) ---
+\begin{frame}[label=treat_grid]{Appendix: large dairies, every treatment definition\hfill\hyperlink{dairy_outcomes}{\beamerreturnbutton{Back}}}
+\fig[0.92]{generated/assets/forest_a2_treatment_grid__talk.pdf}
+{\scriptsize Large dairy operations (500+ milk cows). TWFE, county and year fixed effects, the control set; 95\% intervals, SE clustered by state; filled markers: interval excludes zero. Coefficients are in each treatment's own units, so compare signs and intervals, not sizes.\par}
+\end{frame}
+
+\begin{frame}[label=dairy_size]{Appendix: large against all-size dairy operations\hfill\hyperlink{cafo_t4}{\beamerreturnbutton{Back}}}
+\fig[0.55]{generated/assets/forest_species_dairy__talk.pdf}
+{\scriptsize Within-county SD units. County and year FE, the control set; Callaway--Sant'Anna: first expansion, covariate-adjusted. 95\% intervals, SE clustered by state; filled: interval excludes zero.\par}
+\end{frame}
+
+% --- Data appendix (button on the Data slide) ---
+\begin{frame}[label=data_cov]{Appendix: coverage of each data source\hfill\hyperlink{data}{\beamerreturnbutton{Back}}}
+\input{generated/narr__data_sources.tex}
+\end{frame}
+
+\begin{frame}[label=data_usda]{Appendix: USDA Census of Agriculture\hfill\hyperlink{data}{\beamerreturnbutton{Back}}}
+\vspace{-8pt}
+\begin{center}\scriptsize
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+ & & \multicolumn{3}{c}{Our size classes (head)} & \multicolumn{2}{c}{EPA CAFO classes (head)}\\
+\cmidrule(lr){3-5}\cmidrule(l){6-7}
+Species & USDA inventory class & Small & Medium & Large & Medium & Large\\
+\midrule
+Dairy & Milk cows & $<$200 & 200--499 & 500$+$ & 200--699 & 700$+$\\
+Beef & Beef cows & $<$200 & 200--499 & 500$+$ & 300--999 & 1,000$+$\\
+Hogs & Hogs, all classes & $<$500 & 500--999 & 1,000$+$ & 750--2,499 & 2,500$+$\\
+Chickens & Layers & $<$20,000 & 20,000--99,999 & 100,000$+$ & 25,000--81,999 & 82,000$+$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\vspace{-10pt}
+{\tiny\baselineskip=6.5pt EPA: 40 CFR 122.23(b)(4), (b)(6). Beef: EPA's ``cattle other than mature dairy cows''; hogs: ``swine of 55 lb or more''; layers: without liquid manure handling. Our cut points: script0b-usda-raw.py.\par}
+\begin{itemize}\scriptsize\setlength\itemsep{0pt}
+  \item \textbf{Years.} Census waves 2002, 2007, 2012, 2017, 2022, carried forward between waves; 2000--01 stay missing (D-34).
+  \item \textbf{Breaks.} USDA publishes no cut point at EPA's thresholds, so ``large'' is the top USDA bin, below EPA's for every species. 2022 counts checked against NASS county totals (D-35).
+  \item \textbf{Building choices.} A blank count in a census year is 0 before the carry-forward (D-53). ``Any'' and ``large CAFO'' add cattle, hogs and chickens only; beef and dairy are inside cattle (D-36, D-51).
+\end{itemize}
+\end{frame}
+
+\begin{frame}[label=data_chr]{Appendix: County Health Rankings\hfill\hyperlink{data}{\beamerreturnbutton{Back}}}
+\setbeamerfont{itemize/enumerate body}{size=\footnotesize}
+\begin{itemize}\setlength\itemsep{2pt}
+  \item \textbf{Years.} Poor mental health days 2010--2023; frequent mental distress 2016--2023.
+  \item \textbf{Breaks.} Both are CDC model estimates, not survey means: before the 2016 release, poor mental health days pooled up to seven years of landline BRFSS; from 2016, single-year CDC model estimates; from 2021, CDC PLACES (multilevel regression and poststratification). Every county's 2015 value of poor mental health days, and 2019 value of both outcomes, equals the year before.
+  \item \textbf{Building choices.} Controls come from annual, correctly dated sources (SAIPE, BLS LAUS, Census population estimates), not County Health Rankings. Its violent-crime measure is pooled over several years and not used (D-06).
+\end{itemize}
+\end{frame}
+
+\begin{frame}[label=data_cdc]{Appendix: CDC deaths of despair and the rural panel\hfill\hyperlink{data}{\beamerreturnbutton{Back}}}
+\begin{itemize}\setlength\itemsep{5pt}
+  \item \textbf{CDC WONDER, years.} County deaths from suicide, drug overdose and alcohol-induced causes (one combined count), 2002--2020 in the analysis.
+  \item \textbf{Breaks and gaps.} CDC suppresses counts under 10, so most small rural counties are missing: about 23\% of rural county-years have a value. The rate is deaths over the Census population $\times$ 100,000, because CDC's own rate is also suppressed at low counts. The most fragile outcome across control sets, so not a headline outcome (D-14).
+  \item \textbf{Rural panel.} Every county outside NCHS large central and large fringe metro areas (classes 3--6): 2,879 counties, 2000--2023. Built in one script from the newest clean file of each source.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[label=tw_cs]{Appendix: TWFE against Callaway--Sant'Anna, first expansion\hfill\hyperlink{setup}{\beamerreturnbutton{Back}}}
+\fig[0.68]{generated/assets/forest_triangulation_first_expansion__main.pdf}
+\end{frame}
+
+\begin{frame}[label=controls]{Appendix: how the control set was chosen\hfill\hyperlink{setup}{\beamerreturnbutton{Back}}}
+\begin{itemize}\setlength\itemsep{8pt}
+  \item \textbf{Chosen by coverage.} The eight county characteristics observed in at least 99.6\% of county-years: median household income, unemployment rate, child poverty rate, share aged 65 and over, share under 18, share Hispanic, share Black, and share Asian, AIAN or NHPI. Fixed before any result was read, so the sample is intact (D-16, D-31).
+  \item \textbf{Consistent with the causal diagram} drawn before estimation.
+  \item \textbf{Pre-trends.} Each control was also tested as an outcome of the first-expansion design. Share Hispanic and share Black show some pre-period movement (4 and 2 of 5 leads significant); the full tests are available.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[label=es]{Appendix: event studies, TWFE\hfill\hyperlink{robust}{\beamerreturnbutton{Back}}}
+\fig[0.72]{generated/assets/event_study_twfe__main.pdf}
+\end{frame}
+
+\begin{frame}[label=fsis_rules]{Appendix: how slaughter sites are classified\hfill\hyperlink{fsis}{\beamerreturnbutton{Back}}}
+\scriptsize
+\begin{tabular}{@{}p{0.22\textwidth}p{0.72\textwidth}@{}}
+\toprule
+Item & Rule\\
+\midrule
+Slaughter site & Activity text names slaughter (slaughter only, or slaughter and processing). A site with no activity text (2010--2016) counts as slaughter (D-84).\\
+Treatment & $S_{it}=1$ if the county has at least one slaughter site in year $t$, 2010--2023 (D-84).\\
+Activity, 2007--2016 & Directory files: activity text only; no size, species or volume (D-80).\\
+Activity, 2017 on & Demographic files: species flags, slaughter and processing volume codes, and activity (D-74).\\
+Size & FSIS slaughter-volume code 1--5: small 1--2, medium 3, large 4--5 (D-71).\\
+Species & Cattle (beef, veal, dairy), hog, chicken, other poultry, other meat; a site can have several (D-74).\\
+Both activities & Counted as primarily slaughter in every year to 2023 (D-73).\\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+\begin{frame}[label=fsis2017]{Appendix: 2017 slaughter sites by size and species\hfill\hyperlink{fsis}{\beamerreturnbutton{Back}}}
+\input{generated/narr__fsis2017.tex}
+\end{frame}
+
+\begin{frame}[label=interaction_all]{Appendix: slaughter site $\times$ CAFOs, every outcome\hfill\hyperlink{interaction}{\beamerreturnbutton{Back}}}
+\input{generated/narr__interaction_all.tex}
+\end{frame}
+
+\end{document}

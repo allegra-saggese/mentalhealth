@@ -9,7 +9,7 @@ Writes:  Data/output/maps/YYYY-MM-DD_1d_{section}_{map}.html and .png (plus one 
 Run:     PYTHONHASHSEED=0 python3 script1d-maps.py [--only SECTION [SECTION ...]] [--list] [--no-png]
 Moved from script2f-maps.py (fsis_density, outcomes, first_diff) and script2b-final-visuals.py (cafo_census = Figures G
 and H; snapshot_2012 = Figures F1 and F2). New: entry, expansion, large_ops, species, species_count, estimation_sample,
-coverage, fsis_entry, wave_change. Treatments are never redefined here: they come from
+coverage, fsis_entry, wave_change, species_years. Treatments are never redefined here: they come from
 script4_treatment.py / designs.py. Missing cafo_* counts are 0 from 2002 (D-34).
 GeoJSON: functions.load_county_geojson downloads the plotly county file on every run (no cache, 20 s timeout) and only
 falls back to a map embedded in old HTML files; coordinates are rounded once here to keep each HTML file small.
@@ -975,6 +975,48 @@ def section_wave_change(data, no_png):
     )
 
 
+SYMBOL_YEARS = (2007, 2012)   # the two census waves with the most first expansions of large dairies (E2 cohorts 288 and 141)
+SYMBOL_SPECIES = {"Cattle (dairy and beef)": ("cattle", figstyle.PALETTE["vermillion"]),
+                  "Hogs": ("hogs", figstyle.PALETTE["purple"]), "Chickens": ("chickens", figstyle.PALETTE["blue"])}
+
+
+def section_species_years(data, no_png):
+    """All CAFO operations (every size) by species, census 2007 and 2012: rows = years, columns = species, each species in its own colour."""
+    df = data.df
+    counts = {lab: df.assign(_c=species_treatments(df, sp, ["small", "medium", "large"])["count"]) for lab, (sp, _) in SYMBOL_SPECIES.items()}
+    panels, ncols, nrows = [], len(SYMBOL_SPECIES), len(SYMBOL_YEARS)
+    zmax = {lab: float(pd.concat([data.at(y, "_c", d) for y in SYMBOL_YEARS]).quantile(0.99)) for lab, d in counts.items()}
+    for y in SYMBOL_YEARS:
+        for lab, d in counts.items():
+            z = data.at(y, "_c", d)
+            print(f"  {y} {lab}: {int((z > 0).sum()):,} counties with any, {int(z.sum()):,} operations")
+            panels.append((lab, f"{y}, {lab.lower()}: {int(z.sum()):,} operations", z))
+    fig = make_subplots(rows=nrows, cols=ncols, specs=[[{"type": "choropleth"}] * ncols] * nrows,
+                        subplot_titles=[p[1] for p in panels], vertical_spacing=0.06, horizontal_spacing=0.01)
+    for i, (lab, _, z) in enumerate(panels):
+        colour = SYMBOL_SPECIES[lab][1]
+        r, c = i // ncols, i % ncols
+        z = z.dropna()
+        fig.add_trace(go.Choropleth(
+            geojson=data.geojson, locations=z.index, z=z.to_numpy(), zmin=0, zmax=zmax[lab],
+            colorscale=[[0, "#ffffff"], [1, colour]], marker_line_width=0, showscale=(r == 0),
+            colorbar=dict(title=dict(text="operations", side="top"), orientation="h", thickness=10, len=0.26,
+                          x=(c + 0.5) / ncols, xanchor="center", y=-0.02, yanchor="top", outlinewidth=0),
+            text=[f"{data.names.get(k, k)}: {int(v):,}" for k, v in z.items()], hovertemplate="%{text}<extra></extra>"),
+            row=r + 1, col=c + 1)
+    fig.update_geos(scope="usa", projection_type="albers usa", showlakes=False, bgcolor="white", landcolor=LAND,
+                    showsubunits=True, subunitcolor="#8c8c8c", subunitwidth=0.3)
+    note = data.note("Source: USDA Census of Agriculture, operations of every size (small, medium, large) by species; cattle includes "
+                     "dairy and beef (D-36). One colour per species; each species has one colour range for both years (0 to its 99th "
+                     "percentile county count; larger counts are clipped)")
+    w, h = 1500, 820
+    fig.update_layout(width=w, height=h, margin=dict(l=10, r=10, t=50, b=150), paper_bgcolor="white", font=dict(size=12))
+    fig.update_annotations(font_size=13)
+    fig.add_annotation(text="<br>".join(textwrap.wrap(note, 230)), xref="paper", yref="paper", x=0, y=0, yshift=-95,
+                       xanchor="left", yanchor="top", showarrow=False, font=dict(size=10, color="#444444"), align="left")
+    write_map(fig, "cafo_species_2007_2012", w, h, no_png)
+
+
 SECTIONS = {  # run order: moved sections first, then one per treatment family
     "fsis_density": section_fsis_density,
     "outcomes": section_outcomes,
@@ -990,6 +1032,7 @@ SECTIONS = {  # run order: moved sections first, then one per treatment family
     "coverage": section_coverage,
     "fsis_entry": section_fsis_entry,
     "wave_change": section_wave_change,
+    "species_years": section_species_years,
 }
 
 

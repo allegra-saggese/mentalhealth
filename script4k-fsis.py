@@ -23,9 +23,11 @@ Sections (--only; default = all):
              of the two; their correlations; and base-year shares x year (2000 % Hispanic; 2000 % foreign born, Census SF3,
              from script0c --only base2000), each with or without the yearly % Hispanic.
                                                                 -> <date>_4k-fsis_migrant_controls.csv, _migrant_correlations.csv
+  interaction  statefe plus log(1 + C) and S x log(1 + C), C = any CAFO, large CAFO, large dairy, large beef (D-86 draft).
+                                                                                                  -> <date>_4k-fsis_interaction_cafo.csv
 Reads:  panel via script4_treatment.load_panel(); Data/merged/*_panel_fsis.csv (latest) through designs.fsis_designs;
         spatial also Data/clean/*_fsis_county_year_sites_2007_2025.csv and Data/clean/geo/*_us_counties.geojson
-Run:    PYTHONHASHSEED=0 python3 script4k-fsis.py [--only presence compare statefe spatial sdm migrant]   (about 2 minutes; sdm about 1)
+Run:    PYTHONHASHSEED=0 python3 script4k-fsis.py [--only presence compare statefe spatial sdm migrant interaction]   (about 2 minutes; sdm about 1)
 Earlier FSIS designs (entry and exit, commuting zone, closure) are archived in z-archive/fsis-4k-4n-pre-merge/.
 """
 import warnings; warnings.filterwarnings("ignore")
@@ -381,6 +383,45 @@ def section_migrant(d):
     print("Saved:", out1, out2)
 
 
+INTERACT_C = {"Any CAFO": "bin_sum_cafo", "Large CAFO": "large_cafo",          # D-86: the four CAFO measures (owner)
+              "Large dairy CAFO": "cafo_dairy_large", "Large beef CAFO": "cafo_beef_large"}
+
+
+def section_interaction(d):
+    """D-86 draft: y ~ S + log(1+C) + S x log(1+C) + controls | state + year, state-clustered; one regression per outcome and CAFO measure C."""
+    d = d.copy()
+    late = d["year"] >= 2002
+    for col in INTERACT_C.values():                          # D-34: a missing CAFO count from 2002 on is 0
+        n0 = int(d.loc[late, col].isna().sum())
+        d.loc[late, col] = d.loc[late, col].fillna(0)
+        print(f"  {col}: {n0:,} missing values from 2002 set to 0 (D-34)")
+    rows = []
+    for cname, col in INTERACT_C.items():
+        for okey, ocol in OUTCOMES.items():
+            z = presence_sample(d, ocol)
+            z = z.join(np.log1p(d.loc[z.index, col]).rename("L"))
+            assert z["L"].notna().all(), f"{col}: missing count inside the sample"
+            z["SL"] = z["S"] * z["L"]
+            m = pf.feols("y ~ S + L + SL + " + " + ".join(XCOLS) + " | state_fips + year", data=z, vcov={"CRV1": "state_fips"})
+            t = m.tidy()
+            row = dict(cafo_measure=cname, cafo_column=col, outcome=okey, N=int(m._N), r2=float(m._r2),
+                       counties=int(z.fips.nunique()), years=f"{int(z.year.min())}-{int(z.year.max())}",
+                       mean_L=float(z["L"].mean()), mean_L_S1=float(z.loc[z.S == 1, "L"].mean()))
+            for term, key in (("S", "S"), ("L", "logC"), ("SL", "SxlogC")):
+                row.update({f"b_{key}": float(t.loc[term, "Estimate"]), f"se_{key}": float(t.loc[term, "Std. Error"]),
+                            f"p_{key}": float(t.loc[term, "Pr(>|t|)"])})
+            rows.append(row)
+    res = pd.DataFrame(rows)
+    res["p_SxlogC_holm_7"] = res.groupby("cafo_measure")["p_SxlogC"].transform(lambda p: multipletests(p, method="holm")[1])
+    res["spec"] = ("state + year FE; S + log(1+C) + S x log(1+C); control set of 8; CRV1 by state; window "
+                   f"{FSIS_WINDOW[0]}-{FSIS_WINDOW[1]}; D-86 draft")
+    out = safe_out(f"{TODAY}_interaction_cafo.csv")
+    res.to_csv(out, index=False)
+    print(res[["cafo_measure", "outcome", "b_S", "se_S", "b_logC", "se_logC", "b_SxlogC", "se_SxlogC", "p_SxlogC", "N"]]
+          .round(4).to_string(index=False))
+    print("Saved:", out)
+
+
 def section_presence(d):
     rows = []
     for okey, ocol in OUTCOMES.items():
@@ -399,7 +440,7 @@ def section_presence(d):
 
 
 SECTIONS = {"presence": section_presence, "compare": section_compare, "statefe": section_statefe, "spatial": section_spatial,
-            "sdm": section_sdm, "migrant": section_migrant}
+            "sdm": section_sdm, "migrant": section_migrant, "interaction": section_interaction}
 
 
 def main():

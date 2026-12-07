@@ -23,6 +23,8 @@ Writes:  Data/output/figures/YYYY-MM-DD_4f-triangulation_triangulation_{first_ex
          YYYY-MM-DD_4f-permutation_permutation_inference.{pdf,png}
          YYYY-MM-DD_4f-pretrends_pretrends_{leads_mental_health, leads_crime, controls, raw_<design>_outcomes, raw_<design>_controls}.{pdf,png}
          YYYY-MM-DD_4f-slides_<stem>__{main,backup}.{pdf,png}   (sections slides, slides-other)
+         YYYY-MM-DD_4f-slides_{forest_a2_treatment_grid,forest_species_dairy}__talk.{pdf,png}   (section slides-talk: two outcomes,
+         rows named in words, for deck_research_talk.tex; same result files as section slides)
 Run:     PYTHONHASHSEED=0 python3 script4f-figures.py [--only triangulation|treatment-by-model|permutation ...] [--quick]
 Style:   figstyle.py (Nature/Science), checked with scripts/figure_check.py. Output folders keep their old names so no reader moves.
 """
@@ -491,11 +493,11 @@ def _slide_interval(ax, y, r, xlim):
         ax.plot(xlim[0], y, "<", ms=ms, color=r.colour, clip_on=False)
 
 
-def slide_forest(tidy, panels, rows, row_labels, xlabel, stem, tag, series=None, series_style=None, bands=None, key=None, label_rows=True):
+def slide_forest(tidy, panels, rows, row_labels, xlabel, stem, tag, series=None, series_style=None, bands=None, key=None, label_rows=True, titles=None):
     """Forest plot on a slide canvas. tidy: panel, row, series, est, lo, hi, colour, marker, filled. rows: row keys top to bottom.
     series: ordered series keys (offset within a row); series_style: {series: (label, colour, marker)} for the legend; bands: {panel: (lo, hi)}.
     key: [(label, colour)] or [(label, colour, marker)] drawn as one shared legend; with label_rows=False the rows carry no text, the key identifies them
-    (every panel has the same rows, so the labels would only repeat). The canvas height follows the number of rows."""
+    (every panel has the same rows, so the labels would only repeat). The canvas height follows the number of rows. titles: {panel: title}, default SHORT_OUTCOME."""
     n = len(panels)
     nrows, ncols = (1, n) if n <= 3 else (2, 2)
     series = series or [None]
@@ -527,7 +529,7 @@ def slide_forest(tidy, panels, rows, row_labels, xlabel, stem, tag, series=None,
         else:
             ax.set_yticks([])
             ax.spines["left"].set_visible(False)
-        ax.set_title(SHORT_OUTCOME[p], loc="left", pad=2)
+        ax.set_title((titles or SHORT_OUTCOME)[p], loc="left", pad=2)
         if ax in axes[-1, :]:
             ax.set_xlabel(xlabel)
     for ax in axes.ravel()[n:]:
@@ -675,6 +677,35 @@ def slides_durbin():
         rows.append(_tidy(r.outcome, r.treatment_id, est, est - se, est + se, colour, marker, series=eff))
     _emit(pd.concat(rows, ignore_index=True), "forest_durbin", ["T1", "T3", "T4", "E2"], SHORT_TREATMENT, "Effect (within-county SD)",
           series=list(style), series_style=style)
+
+
+TALK_OUTCOMES = ["Poor MH Days", "Frequent Mental Distress"]          # deck_research_talk: the two mental-health outcomes only
+TALK_TITLES = {"Poor MH Days": "Poor mental health days", "Frequent Mental Distress": "Frequent Mental Distress"}
+TALK_ROWS = {"T1": "Presence (0/1)", "T3": "Per 10,000 residents", "T4": "Log(1 + count)", "E2": "First expansion",
+             "CS": "Callaway-Sant'Anna"}
+
+
+def slides_talk():
+    """The treatment grid and the dairy large-vs-all-sizes plot for the research-talk appendix: two outcomes, rows named in words
+    (no T-codes), so the plot reads without a key. Same result files as slides_a2_grid and slides_species; tag `talk`."""
+    figstyle.apply_style("slide")
+    g = pd.read_csv(out_latest(tables_dir, "4a-designs", "*_A1_A2_treatment_grid.csv"))
+    rows = ["T1", "T3", "T4", "E2"]
+    g = g[(g.registry == "A2") & g.treatment_id.isin(rows)]
+    slide_forest(_tidy(g.outcome, g.treatment_id, g.beta, g.ci_lo, g.ci_hi, g.treatment_id.map(lambda t: _hex(TREATMENT_COLOUR[t]))),
+                 TALK_OUTCOMES, rows, TALK_ROWS, "Coefficient (outcome units)", "forest_a2_treatment_grid", "talk", titles=TALK_TITLES)
+    res = pd.read_csv(out_latest(tables_dir, "4a-species", "*_species_results.csv"))
+    sd = _within_sd()
+    spec_colour = {**{t: _hex(TREATMENT_COLOUR[t]) for t in rows}, "CS": _hex("black")}
+    scope_marker = {"large": "o", "all sizes": "s"}
+    r = res[(res.species == "dairy") & res.estimator.isin(list(TALK_ROWS))].copy()
+    scale = r.outcome.map(sd)
+    r["est_sd"], r["half"] = r.estimate / scale, 1.96 * r.se / scale
+    slide_forest(_tidy(r.outcome, r.estimator, r.est_sd, r.est_sd - r.half, r.est_sd + r.half, r.estimator.map(spec_colour),
+                       r.scope.map(scope_marker), series=r.scope), TALK_OUTCOMES, list(TALK_ROWS), TALK_ROWS,
+                 "Effect (within-county SD)", "forest_species_dairy", "talk", series=list(SCOPE_COLOUR),
+                 key=[("Large dairy operations (500+ milk cows)", "#8c8c8c", "o"), ("Dairy operations of all sizes", "#8c8c8c", "s")],
+                 titles=TALK_TITLES)
 
 
 def slides():
@@ -862,7 +893,8 @@ def slides_other():
 
 SECTIONS = {"triangulation": triangulation, "treatment-by-model": treatment_by_model, "permutation": permutation,
             "pretrends-leads": pretrends_leads, "pretrends-controls": pretrends_controls, "pretrends-raw": pretrends_raw,
-            "pretrends-controls-raw": pretrends_controls_raw, "slides": slides, "slides-other": slides_other}
+            "pretrends-controls-raw": pretrends_controls_raw, "slides": slides, "slides-other": slides_other,
+            "slides-talk": slides_talk}
 QUICK_SECTIONS = {"treatment-by-model", "permutation"}
 
 
