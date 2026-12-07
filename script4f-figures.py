@@ -622,18 +622,6 @@ def slides_treatment_by_model():
           MODELS, {m: m for m in MODELS}, "Effect (within-county SD)", series=TREATMENTS, series_style=style)
 
 
-def slides_slaughterhouse():
-    """Slaughterhouses on their own, in the layout of the A2 grid: FSIS count (R1) and FSIS entry (R2), two-way fixed effects, outcome units.
-    Reads the 4a-fsis result file (dated by its own run; check MODEL-RUN-STATE for the panel it used)."""
-    r = pd.read_csv(out_latest(tables_dir, "4a-fsis", "*_R1_R2_twfe.csv"))
-    rows = {"F1 count": ("F1 slaughterhouse count", "orange"), "F2 entry": ("F2 slaughterhouse entry", "sky")}
-    r = r[r.treatment.isin(rows)]
-    colour = r.treatment.map(lambda t: _hex(rows[t][1]))
-    _emit(_tidy(r.outcome, r.treatment, r.beta, r.beta - 1.96 * r.se_state, r.beta + 1.96 * r.se_state, colour), "forest_slaughterhouse",
-          list(rows), {k: v[0] for k, v in rows.items()}, "Coefficient (outcome units)",
-          key=[(lab, _hex(c)) for lab, c in rows.values()], label_rows=False)
-
-
 def _have(section, stem):
     """True when a script4g result file exists; the spillover forests are skipped (and it is said) before that script has been run."""
     ok = bool(out_glob(tables_dir, f"4g-{section}", f"*_{stem}.csv"))
@@ -708,7 +696,7 @@ def slides_talk():
 
 def slides():
     figstyle.apply_style("slide")
-    for fn in (slides_a2_grid, slides_species, slides_triangulation, slides_treatment_by_model, slides_slaughterhouse):
+    for fn in (slides_a2_grid, slides_species, slides_triangulation, slides_treatment_by_model):
         fn()
     if _have("donut", "donut_results"):
         slides_donut()

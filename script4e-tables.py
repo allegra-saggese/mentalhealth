@@ -8,8 +8,8 @@ Sections (run in this order; select with --only, e.g. --only tables appendix):
   appendix  one document with every table          (was script4p-full-appendix.py)
   frames    drop-in beamer frames, no verdicts     (was script4q-beamer-frames.py)
   slides    one .tex body per table frame of slides/deck.tex, newest result files (new 2026-10-26, D-56)
-Reads:    (result CSVs from Data/output/tables/ by section tag, packages.py: 4a-designs, 4a-fsis, 4b-controls, 4b-balance, ...)
-          tables: newest CSVs of script4a (4a-designs, 4a-fsis)
+Reads:    (result CSVs from Data/output/tables/ by section tag, packages.py: 4a-designs, 4b-controls, 4b-balance, ...)
+          tables: newest CSVs of script4a (4a-designs)
           appendix: LATEX_OUT/_BODY_balance.tex (script4d), _BODY_regressions.tex (section tables),
                     TABLE_covariates_EXCLUDED_{FOR_CAUSE, NO_PRETREND_TEST}.tex (no generating script, QA #21)
           frames: newest CSVs of script4a and script4b, tables/*_4b-balance_balance_panel.csv (script4b balance)
@@ -38,7 +38,6 @@ TAB = os.path.join(LATEX_OUT, "tables")
 T4A = "4a-designs"                  # was folder tables/script4a (designs part)
 T4C = "4b-controls"                 # was folder tables/script4a (control diagnostics part)
 T4B = "4b-covariate-sequence"       # z-archive/script4b-covariate-sequence.py (09-23 run); was folder tables/script4b
-T4R = "4a-fsis"                     # was folder tables/script4r
 
 # =============================================================== shared helper
 def latest(tag, pat):
@@ -124,23 +123,16 @@ NOTES = {
    "Each cell is one stacked regression of $Y_{t+h}-Y_{t-1}$ on a newly-treated indicator with event-year fixed effects and step-8 controls at $t-1$, on newly treated and clean (not-yet- and never-treated) counties. $h<-1$ are pre-trend tests. Standard errors clustered by state."),
  "tab_A2_conley.tex": ("Spatial standard errors for A2",
    "Conley standard errors with a Bartlett kernel within year at the stated cutoff, plus serial correlation within county."),
- "tab_R0_entry_events.tex": ("Slaughterhouse entry events by year",
-   "Counties whose number of FSIS slaughter establishments rises, by year. First entry defines the F2 cohort."),
- "tab_R1_R2.tex": ("Slaughterhouses as the treatment (R1, R2)",
-   "County and year fixed effects, step-8 controls, standard errors clustered by state. MDE at 80\\% power, $2.80\\times$SE, in within-county SDs of the outcome."),
- "tab_R4_lpdid.tex": ("LP-DiD, slaughterhouse entry (R4)",
-   "As the A7 table, with cohorts defined by first slaughterhouse entry (2018--2023)."),
 }
-MAIN_TABLES   = ["tab_A2.tex", "tab_A4.tex", "tab_A5_pretrend.tex", "tab_A6.tex",
-                 "tab_R0_entry_events.tex", "tab_R1_R2.tex"]
+MAIN_TABLES   = ["tab_A2.tex", "tab_A4.tex", "tab_A5_pretrend.tex", "tab_A6.tex"]
 ROBUST_TABLES = ["tab_A2_all_treatments.tex", "tab_A1.tex", "tab_A4_all_treatments.tex",
-                 "tab_A6_both_arms.tex", "tab_A7_lpdid.tex", "tab_A2_conley.tex", "tab_R4_lpdid.tex"]
+                 "tab_A6_both_arms.tex", "tab_A7_lpdid.tex", "tab_A2_conley.tex"]
 if not INCLUDE_LPDID:
     ROBUST_TABLES = [t for t in ROBUST_TABLES if "lpdid" not in t]
 
 
 def regression_tables():
-    """Build the table fragments, the two _BODY_ files and REGRESSION_TABLES.tex/.pdf from the newest script4a and script4r CSVs."""
+    """Build the table fragments, the two _BODY_ files and REGRESSION_TABLES.tex/.pdf from the newest script4a CSVs."""
     os.makedirs(TAB, exist_ok=True)
     written = []
 
@@ -336,39 +328,6 @@ def regression_tables():
             L.append(r"\addlinespace")
         L += [r"\bottomrule", r"\end{tabular}"]
         written.append(save("tab_A2_conley.tex", "\n".join(L)))
-
-    # ------------------------------------------------------------- script4r ------
-    r0 = latest(T4R, "*_R0_entry_events.csv")
-    if r0 is not None:
-        L = [r"\begin{tabular}{lccc}", r"\toprule",
-             r"Year & First entry & Any increase & Any decrease \\", r"\midrule"]
-        for _, r in r0.iterrows():
-            if str(r.year) == "total":
-                L.append(r"\midrule")
-            L.append(f"{r.year} & {int(r.counties_first_entry)} & {int(r.counties_any_increase)} & {int(r.counties_any_decrease)} \\\\")
-        L += [r"\bottomrule", r"\end{tabular}"]
-        written.append(save("tab_R0_entry_events.tex", "\n".join(L)))
-    tw = latest(T4R, "*_R1_R2_twfe.csv")
-    if tw is not None:
-        L = [r"\begin{tabular}{l*{7}{c}}", r"\toprule", HEAD7]
-        for i, (mod, title, lab) in enumerate([("R1", "Panel A. Number of slaughter plants (F1), 2017--2023", "Slaughter plants"),
-                                               ("R2", "Panel B. Entry of an additional plant, absorbing (F2), 2012--2023", "Post entry (0/1)")]):
-            r = tw[tw.model == mod].set_index("outcome")
-            L.append(f"\\multicolumn{{8}}{{l}}{{\\textit{{{title}}}}} \\\\")
-            L.append(lab + " & " + " & ".join(coef(r.loc[o, "beta"], r.loc[o, "p_state"], DEC[o]) if o in r.index else "" for o in OUTS) + r" \\")
-            L.append(" & " + " & ".join(se(r.loc[o, "se_state"], DEC[o]) if o in r.index else "" for o in OUTS) + r" \\")
-            for rl, cname, fmt in [("Observations", "N", "{:,.0f}"), ("Switching counties", "n_switchers", "{:,.0f}"),
-                                   (r"MDE (within-county SD)", "MDE_sd_within", "{:.3f}")]:
-                L.append(rl + " & " + " & ".join(fmt.format(r.loc[o, cname]) if o in r.index else "" for o in OUTS) + r" \\")
-            if i == 0:
-                L.append(r"\addlinespace")
-        yes = " & ".join(["Yes"] * 7)
-        L += [r"\midrule", "Controls & " + yes + r" \\", "County FE & " + yes + r" \\", "Year FE & " + yes + r" \\",
-              r"\bottomrule", r"\end{tabular}"]
-        written.append(save("tab_R1_R2.tex", "\n".join(L)))
-    r4 = latest(T4R, "*_R4_lpdid.csv")
-    if INCLUDE_LPDID and r4 is not None and len(r4):
-        written.append(save("tab_R4_lpdid.tex", lp_table(r4, [-4, -3, -2, 0, 2, 4], "step-8 at t-1")))
 
     print("written:", written)
 
