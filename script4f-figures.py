@@ -25,6 +25,8 @@ Writes:  Data/output/figures/YYYY-MM-DD_4f-triangulation_triangulation_{first_ex
          YYYY-MM-DD_4f-slides_<stem>__{main,backup}.{pdf,png}   (sections slides, slides-other)
          YYYY-MM-DD_4f-slides_{forest_a2_treatment_grid,forest_species_dairy}__talk.{pdf,png}   (section slides-talk: two outcomes,
          rows named in words, for deck_research_talk.tex; same result files as section slides)
+         YYYY-MM-DD_4f-slides_forest_triangulation3_{first_expansion,first_entry}__{main,backup}.{pdf,png}   (section
+         slides-triangulation-three: Callaway-Sant'Anna, TWFE and Stacked only; same result files as section slides)
 Run:     PYTHONHASHSEED=0 python3 script4f-figures.py [--only triangulation|treatment-by-model|permutation ...] [--quick]
 Style:   figstyle.py (Nature/Science), checked with scripts/figure_check.py. Output folders keep their old names so no reader moves.
 """
@@ -579,23 +581,28 @@ def slides_species():
               "Effect (within-county SD)", series=list(SCOPE_COLOUR), key=key, label_rows=False)
 
 
-def slides_triangulation():
+def slides_triangulation(keep=None, stem="forest_triangulation"):
+    """Forest of the overall estimates, one row per estimator, one figure per design. keep: estimator names to draw (default: every
+    row of ROWS); with keep the legend shows each estimator's own marker, since few rows leave room to tell them apart by shape."""
+    rows = [r for r in ROWS if keep is None or r[0] in keep]
     overall = pd.read_csv(out_latest(tables_dir, "4d-estimators", "*_overall_estimates.csv"))
     agree = pd.read_csv(out_latest(tables_dir, "4d-estimators", "*_agreement.csv"))
     sd = _within_sd()
     for design, tag in DESIGNS.items():
         o = overall[overall.design == design].copy()
-        o = o[o.estimator.isin([n for n, _, _ in ROWS])]
+        o = o[o.estimator.isin([n for n, _, _ in rows])]
         a = agree[agree.design == design][["outcome", "estimator", "agrees"]]
         o = o.merge(a, on=["outcome", "estimator"], how="left")             # merge resets the row index: scale after it, so the divisor aligns row by row
         k = o.outcome.map(sd)
         o["filled"] = (o.estimator == CS) | o.agrees.fillna(False).astype(bool)
-        colour = o.estimator.map({n: _hex(c) for n, _, c in ROWS})
-        marker = o.estimator.map(lambda e: "D" if e == CS else ("s" if e == TW else "o"))
+        colour = o.estimator.map({n: _hex(c) for n, _, c in rows})
+        shape = lambda e: "D" if e == CS else ("s" if e == TW else "o")
+        marker = o.estimator.map(shape)
         bands = {out: (g.ci_lo.iloc[0] / sd[out], g.ci_hi.iloc[0] / sd[out]) for out, g in o[o.estimator == CS].groupby("outcome")}
-        _emit(_tidy(o.outcome, o.estimator, o.est / k, o.ci_lo / k, o.ci_hi / k, colour, marker, filled=o.filled), f"forest_triangulation_{tag}",
-              [n for n, _, _ in ROWS], {n: lab for n, lab, _ in ROWS}, "Effect (within-county SD)", bands=bands,
-              key=[(lab, _hex(c)) for _, lab, c in ROWS], label_rows=False)
+        key = [(lab, _hex(c)) if keep is None else (lab, _hex(c), shape(n)) for n, lab, c in rows]
+        _emit(_tidy(o.outcome, o.estimator, o.est / k, o.ci_lo / k, o.ci_hi / k, colour, marker, filled=o.filled), f"{stem}_{tag}",
+              [n for n, _, _ in rows], {n: lab for n, lab, _ in rows}, "Effect (within-county SD)", bands=bands,
+              key=key, label_rows=False)
 
 
 def _tbm_results():
@@ -692,6 +699,16 @@ def slides_talk():
                  "Effect (within-county SD)", "forest_species_dairy", "talk", series=list(SCOPE_COLOUR),
                  key=[("Large dairy operations (500+ milk cows)", "#8c8c8c", "o"), ("Dairy operations of all sizes", "#8c8c8c", "s")],
                  titles=TALK_TITLES)
+
+
+THREE_ESTIMATORS = [CS, TW, "Stacked DiD"]     # benchmark, reference, and the stacked design, for a slide that names each one
+
+
+def slides_triangulation_three():
+    """The triangulation forest with three estimators only (Callaway-Sant'Anna, TWFE, Stacked). Same result files, scale, colours and
+    agreement rule as slides_triangulation; the other estimators stay in the full figure and in the 4e tables."""
+    figstyle.apply_style("slide")
+    slides_triangulation(keep=THREE_ESTIMATORS, stem="forest_triangulation3")
 
 
 def slides():
@@ -880,7 +897,7 @@ def slides_other():
 SECTIONS = {"triangulation": triangulation, "treatment-by-model": treatment_by_model, "permutation": permutation,
             "pretrends-leads": pretrends_leads, "pretrends-controls": pretrends_controls, "pretrends-raw": pretrends_raw,
             "pretrends-controls-raw": pretrends_controls_raw, "slides": slides, "slides-other": slides_other,
-            "slides-talk": slides_talk}
+            "slides-talk": slides_talk, "slides-triangulation-three": slides_triangulation_three}
 QUICK_SECTIONS = {"treatment-by-model", "permutation"}
 
 
