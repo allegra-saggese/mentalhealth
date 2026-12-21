@@ -37,7 +37,7 @@ from estimators import INCLUDE_LPDID                      # False: no LP-DiD tab
 from packages import out_file
 import re
 from packages import out_latest
-from designs import OUTCOME_WINDOWS, species_treatments
+from designs import OUTCOME_WINDOWS, species_treatments, FSIS_WINDOW
 from script4_treatment import COVARIATE_ORDER, OUTCOMES, load_panel
 
 OUT = LATEX_OUT   # output/latex (packages.latex_dir); .tex names are fixed because LaTeX \input's them
@@ -117,14 +117,18 @@ NOTES = {
    "As the A2 table, with the raw count of large dairy CAFOs (T2) added. T2 and T4 include log population. Not in the reported set."),
  "tab_A1.tex": ("ROBUSTNESS. Large dairy CAFOs and county outcomes: pooled with state fixed effects (A1)",
    "As the A2 table, with state rather than county fixed effects. Standard errors clustered by state in parentheses."),
- "tab_A4.tex": ("Dairy CAFOs, slaughterhouses and mental health, 2017--2023 (A4)",
-   "Each column is one regression of the outcome on dairy measure $D$, FSIS-plant indicator $F$ and $D\\times F$, with county and year fixed effects and step-8 controls. The only agricultural-census transition inside 2017--2023 is 2022; crime and mortality outcomes end earlier and are omitted. Standard errors clustered by state in parentheses."),
+ "tab_A4.tex": (f"Dairy CAFOs, slaughterhouses and mental health, {FSIS_WINDOW[0]}--{FSIS_WINDOW[1]} (A4)",
+   f"Each column is one regression of the outcome on dairy measure $D$, FSIS-plant indicator $F$ and $D\\times F$, with county and year fixed effects and step-8 controls, {FSIS_WINDOW[0]}--{FSIS_WINDOW[1]}, each outcome over its own years (D-94). Standard errors clustered by state in parentheses."),
  "tab_A5_pretrend.tex": ("Event-study pre-trend tests (A5)",
    "Pre-period event-study coefficients ($e<-1$) significant at 5\\%, state-clustered. The second row per outcome adds 2000 log population interacted with year. The placebo uses log population as the outcome."),
  "tab_A6_both_arms.tex": ("ROBUSTNESS. Callaway--Sant'Anna, unconditional and covariate-adjusted arms (A6)",
    "As the A6 table, adding the unconditional arm: parallel trends assumed with no covariates. Not in the reported set."),
  "tab_A4_all_treatments.tex": ("ROBUSTNESS. Dairy CAFOs, slaughterhouses and mental health, all treatments (A4)",
    "As the A4 table, with the count T2 added. Not in the reported set."),
+ "tab_A4_crime.tex": (f"Dairy CAFOs, slaughterhouses and crime, {FSIS_WINDOW[0]}--{FSIS_WINDOW[1]} (A4)",
+   f"As the A4 mental-health table, for the four NIBRS crime outcomes (arrests per 100,000), each over its own years inside {FSIS_WINDOW[0]}--{FSIS_WINDOW[1]}, ending 2021 (D-94). Standard errors clustered by state in parentheses."),
+ "tab_A4_crime_all_treatments.tex": ("ROBUSTNESS. Dairy CAFOs, slaughterhouses and crime, all treatments (A4)",
+   "As the A4 crime table, with the count T2 added. Not in the reported set."),
  "tab_A6.tex": ("Two-way fixed effects versus Callaway--Sant'Anna, absorbing treatment E2 (A6)",
    "All rows use E2. CS: cohort-size-weighted average of post-treatment ATT$(g,t)$ with not-yet- and never-treated controls; standard errors from a 300-replication state cluster bootstrap."),
  "tab_A7_lpdid.tex": ("LP-DiD, absorbing treatment E2 (A7)",
@@ -132,8 +136,8 @@ NOTES = {
  "tab_A2_conley.tex": ("Spatial standard errors for A2",
    "Conley standard errors with a Bartlett kernel within year at the stated cutoff, plus serial correlation within county."),
 }
-MAIN_TABLES   = ["tab_A2.tex", "tab_A4.tex", "tab_A5_pretrend.tex", "tab_A6.tex"]
-ROBUST_TABLES = ["tab_A2_all_treatments.tex", "tab_A1.tex", "tab_A4_all_treatments.tex",
+MAIN_TABLES   = ["tab_A2.tex", "tab_A4.tex", "tab_A4_crime.tex", "tab_A5_pretrend.tex", "tab_A6.tex"]
+ROBUST_TABLES = ["tab_A2_all_treatments.tex", "tab_A1.tex", "tab_A4_all_treatments.tex", "tab_A4_crime_all_treatments.tex",
                  "tab_A6_both_arms.tex", "tab_A7_lpdid.tex", "tab_A2_conley.tex"]
 if not INCLUDE_LPDID:
     ROBUST_TABLES = [t for t in ROBUST_TABLES if "lpdid" not in t]
@@ -189,30 +193,36 @@ def regression_tables():
 
     # ------------------------------------------------------------- A4 ------------
     a4 = latest(T4A, "*_A4_fsis_interaction.csv")
-    def a4_table(tids):
-        cols = [(o, t) for o in ["Poor MH Days", "Frequent Mental Distress"] for t in tids]
-        n = len(tids)
-        L = [r"\begin{tabular}{l*{%d}{c}}" % (2 * n), r"\toprule",
-             r" & \multicolumn{%d}{c}{Poor MH days} & \multicolumn{%d}{c}{Freq.\ mental distress} \\" % (n, n),
-             r"\cmidrule(lr){2-%d}\cmidrule(lr){%d-%d}" % (n + 1, n + 2, 2 * n + 1),
-             r"Dairy measure $D$: & " + " & ".join(tids * 2) + r" \\",
-             r" & " + " & ".join(f"({i})" for i in range(1, 2 * n + 1)) + r" \\", r"\midrule"]
+    A4_MH    = ["Poor MH Days", "Frequent Mental Distress"]
+    A4_CRIME = ["Aggravated Assault", "Assault, all severities", "Violence index (partial)", "NIBRS curated total"]   # D-94 addendum
+    A4_HEAD  = {"Poor MH Days": "Poor MH days", "Frequent Mental Distress": r"Freq.\ mental distress",
+                "Aggravated Assault": r"Agg.\ assault", "Assault, all severities": "Assault, all", "Violence index (partial)": "Violence index",
+                "NIBRS curated total": "NIBRS total"}
+
+    def a4_table(tids, outs=A4_MH):
+        cols = [(o, t) for o in outs for t in tids]
+        n, n_out = len(tids), len(outs)
+        L = [r"\begin{tabular}{l*{%d}{c}}" % (n_out * n), r"\toprule",
+             r" & " + " & ".join(r"\multicolumn{%d}{c}{%s}" % (n, A4_HEAD[o]) for o in outs) + r" \\",
+             "".join(r"\cmidrule(lr){%d-%d}" % (2 + j * n, 1 + (j + 1) * n) for j in range(n_out)),
+             r"Dairy measure $D$: & " + " & ".join(tids * n_out) + r" \\",
+             r" & " + " & ".join(f"({i})" for i in range(1, n_out * n + 1)) + r" \\", r"\midrule"]
         R = {k: [] for k in ["b1", "s1", "b2", "s2", "b3", "s3"]}
         for o, t in cols:
             r = a4[(a4.outcome == o) & (a4.treatment_id == t)].iloc[0]
-            d = 3 if o == "Poor MH Days" else 1
+            d = 3 if o == "Poor MH Days" else 1          # crime and FMD rates per 100,000: one decimal
             for k, pre in [("1", f"cond_{TCOL[t]}"), ("2", "cond_any_fsis")]:
                 R["b" + k].append(coef(r.get(pre + "_beta"), r.get(pre + "_p"), d))
                 R["s" + k].append(se(r.get(pre + "_se", np.nan), d))
             R["b3"].append(coef(r.beta, r.p_state, d)); R["s3"].append(se(r.se_state, d))
-        r0 = a4[a4.outcome == "Poor MH Days"].iloc[0]; r1 = a4[a4.outcome == "Frequent Mental Distress"].iloc[0]
-        yes = " & ".join(["Yes"] * (2 * n))
+        rN = [a4[a4.outcome == o].iloc[0] for o in outs]
+        yes = " & ".join(["Yes"] * (n_out * n))
         L += [r"$D$ ($\beta_1$) & " + " & ".join(R["b1"]) + r" \\", " & " + " & ".join(R["s1"]) + r" \\",
               r"FSIS plant, $F$ ($\beta_2$) & " + " & ".join(R["b2"]) + r" \\", " & " + " & ".join(R["s2"]) + r" \\",
               r"$D \times F$ ($\beta_3$) & " + " & ".join(R["b3"]) + r" \\", " & " + " & ".join(R["s3"]) + r" \\",
               r"\midrule",
-              "Observations & " + " & ".join([f"{int(r0.N):,}"] * n + [f"{int(r1.N):,}"] * n) + r" \\",
-              "Counties & " + " & ".join([f"{int(r0.n_counties):,}"] * n + [f"{int(r1.n_counties):,}"] * n) + r" \\",
+              "Observations & " + " & ".join(f"{int(r.N):,}" for r in rN for _ in range(n)) + r" \\",
+              "Counties & " + " & ".join(f"{int(r.n_counties):,}" for r in rN for _ in range(n)) + r" \\",
               "Switching counties & " + " & ".join(f"{int(a4[(a4.outcome==o)&(a4.treatment_id==t)].n_switchers.iloc[0]):,}" for o, t in cols) + r" \\",
               "Controls & " + yes + r" \\", "County FE & " + yes + r" \\", "Year FE & " + yes + r" \\",
               r"\bottomrule", r"\end{tabular}"]
@@ -222,6 +232,8 @@ def regression_tables():
     if a4 is not None:
         written.append(save("tab_A4.tex", a4_table([t for t in TCOL if t in REPORT_TREATMENTS])))   # reported
         written.append(save("tab_A4_all_treatments.tex", a4_table(list(TCOL))))                     # robustness
+        written.append(save("tab_A4_crime.tex", a4_table([t for t in TCOL if t in REPORT_TREATMENTS], A4_CRIME)))   # reported (D-94)
+        written.append(save("tab_A4_crime_all_treatments.tex", a4_table(list(TCOL), A4_CRIME)))                  # robustness (D-94)
 
     # ------------------------------------------------------------- A5 pre-trends --
     a5 = latest(T4A, "*_A5_event_study.csv")
@@ -424,9 +436,8 @@ with each other:
         the same covariates. Under staggered adoption TWFE uses already-treated
         counties as controls for later-treated ones; those comparisons can carry
         negative weights.
-  \item \textbf{Identification (A4).} Five of seven outcomes have zero treatment
-        switchers inside the 2017--2023 FSIS window and are suppressed rather than
-        reported as nulls.
+  \item \textbf{Identification (A4).} Outcomes with zero treatment switchers inside
+        the FSIS window are suppressed rather than reported as nulls (D-22, D-94).
 \end{itemize}
 The mental-health outcomes have clean pre-trends but fail the estimator test; the
 crime outcomes fail the pre-trend test. \textbf{No outcome passes both.}
@@ -826,18 +837,17 @@ NIBRS curated total & Arrests per 100{,}000 & NIBRS & 2000--21 & 309.94 & 271.38
   \begin{itemize}\footnotesize
     \item $F_{it} = 1$ if the county has $\geq 1$ FSIS-registered meat or poultry plant
     \item $\beta_3$ is the reported coefficient; all three terms in one regression
-    \item Sample \textbf{2017--2023 only} --- the FSIS coverage window
+    \item Sample \textbf{""" + f"{FSIS_WINDOW[0]}--{FSIS_WINDOW[1]}" + r"""} --- the FSIS window (D-94)
     \item County $+$ year FE, step-8 controls
   \end{itemize}
   \vspace{0.5em}
-  {\footnotesize \alert{Identification inside this window.} Treatment moves only at 2007, 2012, 2017, 2022. Restricting to 2017--2023 leaves \emph{one} transition inside: 2022.\\[0.3em]
-  Mental health outcomes run to 2023 $\rightarrow$ 2022 is inside $\rightarrow$ 89 switchers.\\
-  Crime outcomes end 2021, despair ends 2020 $\rightarrow$ \alert{no transition} $\rightarrow$ 0 switchers.\\[0.3em]
-  Those five outcomes are suppressed rather than reported: with zero switchers county FE absorbs the dairy term and the coefficient is not interpretable.}"""))
+  {\footnotesize \alert{Identification inside this window.} Treatment moves only at census waves (2007, 2012, 2017, 2022); inside the window the 2012, 2017 and 2022 transitions fall in every outcome's years (D-94; the earlier 2017--2023 window left only 2022, D-22).\\[0.3em]
+  An outcome with zero switchers would be suppressed rather than reported: county FE would absorb the dairy term.}"""))
 
     a4 = latest(T4A, "*_A4_fsis_interaction.csv")
     A4_SHOWN = [t for t in ["T1", "T2", "T3", "T4"] if t in REPORT_TREATMENTS]
     if a4 is not None and "identified" in a4.columns:
+        a4 = a4[a4.outcome != "Deaths of Despair"]          # estimated, not shown (D-94 addendum)
         ok = a4[a4.identified]
         rows = []
         for o in list(dict.fromkeys(ok.outcome)):
@@ -847,12 +857,15 @@ NIBRS curated total & Arrests per 100{,}000 & NIBRS & 2000--21 & 309.94 & 271.38
                      if len(ok[(ok.treatment_id==t)&(ok.outcome==o)]) else "---"
                      for t in A4_SHOWN]
             rows.append(f"{SHORT[o]} & " + " & ".join(cells) + " \\\\")
-        rows += ["\\midrule", "$N$ & \\multicolumn{%d}{l}{\\tiny 17{,}975 \\quad switchers 89 (T1)} \\\\" % len(A4_SHOWN)]
+        _r = a4[(a4.outcome == "Poor MH Days") & (a4.treatment_id == "T1")].iloc[0]          # N and switchers read from the file (D-94)
+        rows += ["\\midrule", "$N$ & \\multicolumn{%d}{l}{\\tiny %s \\quad switchers %d (T1, poor MH days)} \\\\"
+                 % (len(A4_SHOWN), f"{int(_r.N):,}".replace(",", "{,}"), int(_r.n_switchers))]
+        _hidden = sorted(set(a4.outcome) - set(ok.outcome))
+        _note = (f" {len(_hidden)} outcome(s) with zero treatment switchers in this window are not shown: {', '.join(_hidden)}." if _hidden else "")
         F.append(frame("A4: dairy $\\times$ slaughterhouse --- results", tbl(
             "l" + "r" * len(A4_SHOWN), " & " + " & ".join(A4_SHOWN) + " \\\\", rows,
             r"Coefficient on the interaction. County $+$ year FE, step-8 controls, state-clustered SE. "
-            r"2017--2023. $^{***}p<0.01$, $^{**}p<0.05$, $^{*}p<0.10$. Five outcomes (despair and all four crime measures) "
-            r"have zero treatment switchers in this window and are not shown.")))
+            f"{FSIS_WINDOW[0]}--{FSIS_WINDOW[1]} (D-94). " + r"$^{***}p<0.01$, $^{**}p<0.05$, $^{*}p<0.10$." + _note)))
 
     F.append(frame("A5: event study --- specification", r"""  $$Y_{it} = \sum_{e \neq -1} \theta_e \mathbb{1}[t - g_i = e] + X_{it}\gamma + \alpha_i + \delta_t + \varepsilon_{it}$$
   \vspace{0.3em}
@@ -1210,14 +1223,14 @@ def slide_fragments():
     f4 = pd.read_csv(out_glob(tables_dir, T4A, "*_A4_fsis_interaction.csv")[-1])
     f4 = f4[f4.treatment_id.isin(["T1", "T3", "T4", "E2"])]
     rows = []
-    for o in OUTCOMES:
+    for o in [o for o in OUTCOMES if o != "Deaths of Despair"]:          # despair estimated, not shown (D-94 addendum)
         cells = []
         for t in ("T1", "T3", "T4", "E2"):
             x = f4[(f4.outcome == o) & (f4.treatment_id == t)]
             cells.append("" if x.empty or not bool(x.identified.iloc[0]) else _cs(x.beta.iloc[0], x.se_state.iloc[0]))
         rows.append(f"{OUT_NAME[o]} & " + " & ".join(cells))
     _fragment("robust__a4_fsis", _tab(r"@{}lllll@{}", "Outcome & T1 presence & T3 per 10k & T4 log count & E2 first expansion", rows),
-              "Interaction of the large-dairy treatment with the presence of an FSIS slaughterhouse (2017-2023 only); coefficient (state-clustered standard error); blank = not identified. Source: script4a A4 "
+              f"Interaction of the large-dairy treatment with the presence of an FSIS plant ({FSIS_WINDOW[0]}-{FSIS_WINDOW[1]}, D-94); coefficient (state-clustered standard error); blank = not identified. Source: script4a A4 "
               f"({stem(T4A, '*_A4_fsis_interaction.csv')}). Panel {pdate}.", size=r"\scriptsize")
 
     # ---- event counts by species and size class (script4b section species-counts)

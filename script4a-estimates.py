@@ -33,7 +33,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from estimators import run_cs, clean
-from designs import species_treatments
+from designs import species_treatments, FSIS_WINDOW
 from script4_treatment import load_panel, OUTCOMES, COVARIATE_ORDER, figs_dir, tables_dir, date
 from packages import out_file, out_glob
 from functions import load_script_module
@@ -436,22 +436,18 @@ def section_designs():
     # restriction: T2/T3/T4 x FSIS-presence are all well defined (count x presence,
     # per-capita x presence, log-count x presence).
     #
-    # SAMPLE: 2017-2023 only, because that is the FSIS coverage window.
+    # SAMPLE: the FSIS window, designs.FSIS_WINDOW = 2010-2023 (D-94, which replaced
+    # the 2017-2023 window of D-22 once the FSIS panel was extended back to 2010, D-84).
     #
-    # THE IDENTIFICATION PROBLEM THIS WINDOW CREATES (D-22). Treatment is measured at
-    # ag-census waves and forward-filled, so it moves ONLY in 2007, 2012, 2017 and
-    # 2022 (163 / 123 / 101 / 89 counties respectively). Restricting to 2017-2023
-    # leaves exactly ONE wave transition inside the window: 2022.
-    #   - mental health outcomes run to 2023  -> 2022 is inside  -> 89 switchers
-    #   - crime outcomes end in 2021          -> NO transition   -> 0 switchers
-    #   - Deaths of Despair ends in 2020      -> NO transition   -> 0 switchers
-    # With zero switchers, county FE absorbs the dairy term completely and the
-    # interaction is identified only off counties whose FSIS status changes -- 19 at
-    # best. Those coefficients are NOT INTERPRETABLE and are written out with
-    # identified=False rather than reported as nulls: a null claims power this design
-    # does not have. Only the two mental-health outcomes are reportable.
+    # IDENTIFICATION (D-22). Treatment is measured at ag-census waves and forward-
+    # filled, so it moves ONLY in 2007, 2012, 2017 and 2022. Inside 2010-2023 the
+    # 2012, 2017 and 2022 transitions fall inside every outcome's years. Under the
+    # old 2017-2023 window only 2022 was inside, and the crime and mortality outcomes
+    # had no transition at all. The test below still runs per outcome: with zero
+    # switchers county FE absorbs the dairy term, and the row is written with
+    # identified=False rather than reported as a null.
     print("\n" + "=" * 78)
-    print("A4: dairy x FSIS interaction (2017-2023 only, exploratory)")
+    print(f"A4: dairy x FSIS interaction ({FSIS_WINDOW[0]}-{FSIS_WINDOW[1]}, exploratory, D-94)")
     print("=" * 78)
 
     fsis_rows = []
@@ -460,8 +456,8 @@ def section_designs():
         _f = pd.read_csv(_fp, low_memory=False)[["fips", "year", "n_sites_fsis"]]
         _f["fips"] = _f["fips"].astype(str).str.zfill(5)
         dff = df.merge(_f, on=["fips", "year"], how="left")
-        cov = dff["year"].between(2017, 2023)
-        # Outside 2017-2023 the FSIS panel simply does not cover: NaN, never 0.
+        cov = dff["year"].between(*FSIS_WINDOW)
+        # Outside the FSIS window the indicator is NaN, never 0, so those years drop.
         dff["any_fsis"] = np.where(cov, (dff["n_sites_fsis"].fillna(0) > 0)
                                    .astype(float), np.nan)
         for tid, tcol in CORE_TREATMENTS.items():
