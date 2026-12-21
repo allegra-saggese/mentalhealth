@@ -8,9 +8,15 @@ script4a-estimates.py -- every design-based estimate of the reported set, in fou
   species   (was script4x-species-forest.py)    per-species TWFE and Callaway-Sant'Anna estimates and forest plots (about 25 minutes)
   windows   (was script4j-measurement-split.py)  headline design on 2010-2023, 2010-2015 and 2016-2023 around the 2016 CDC method break (D-62); tag 4a-windows
 
+  timing    (new, D-88)                          census-timing designs for the first expansion and first entry: census-wave panel, Callaway-Sant'Anna
+                                                 with base year g-5, and the yearly panel without years g-4..g-1; tag 4a-timing
+  timing-types (new, D-90)                       the timing designs for dairy, beef, cattle, hogs, chickens, all CAFOs x large, large + medium, all sizes (about 15 minutes)
+  step2016  (new, D-91)                          falsification check of the 2015-to-2016 step in Poor MH Days by expansion-timing group
+  timing-rw (new, D-92)                          Romano-Wolf across the type x size cells for the base-year g-5 estimate, joint state bootstrap (after timing-types)
+
 Each section's code is the old script's code, moved unchanged. Outputs go to the flat Data/output/tables/ and figures/ folders,
 named <date>_<tag>_<stem> with tag 4a-designs, 4a-cohorts, 4a-species ("-quick" in --quick runs; naming: packages.py).
-Run:     PYTHONHASHSEED=0 python3 script4a-estimates.py [--only designs cohorts species windows]
+Run:     PYTHONHASHSEED=0 python3 script4a-estimates.py [--only designs cohorts species windows timing timing-types step2016 timing-rw]
          flags passed through to the sections: --quick (cohorts, species), --no-cs (cohorts), --plot-only (species), --legacy-grid (designs)
 Order:   designs first (cohorts and species check themselves against its output); the default run does all four in that order.
 Reads:   panel via script4_treatment.load_panel() / designs.load_designs(); Data/merged/*_panel_fsis.csv (designs A4)
@@ -230,7 +236,7 @@ def section_designs():
         db_data, figs_dir, tables_dir, os, date,
     )
     from functions import latest_file_glob
-    from estimators import lpdid, conley_se, load_centroids, att_gt_table, base_period_covariates, clean as _clean, INCLUDE_LPDID
+    from estimators import lpdid, conley_se, load_centroids, att_gt_table, base_period_covariates, bootstrap_resampler, clean as _clean, INCLUDE_LPDID
 
     OUT_FIGS, OUT_TABLES = figs_dir, tables_dir    # output-name tag "4a-designs" (packages.py); was folder script4a
     TODAY = date.today().strftime("%Y-%m-%d")
@@ -689,12 +695,11 @@ def section_designs():
             boot, boot_overall = {k: [] for k in keys}, []
             boot_e = {}                                  # event-time aggregates per draw
             rng = np.random.default_rng(20260928)      # same draws for both arms
+            resample = bootstrap_resampler(wide, cohort_of, Xbase)
             for _b in range(N_BOOT):
                 draw   = rng.choice(states, size=len(states), replace=True)
-                fips_b = pd.Index(np.concatenate([by_state[s].values for s in draw]))
-                pb = att_gt_table(wide, cohort_of, COHORTS, years,
-                                  keep_fips=pd.Index(pd.unique(fips_b)),
-                                  Xbase=Xbase, use_cov=use_cov)
+                wide_b, cohort_b, Xbase_b = resample(np.concatenate([by_state[s].values for s in draw]))   # repeated states kept (D-93)
+                pb = att_gt_table(wide_b, cohort_b, COHORTS, years, Xbase=Xbase_b, use_cov=use_cov)
                 m = {(r["cohort"], r["year"]): r["att"] for r in pb}
                 for k in keys:
                     if k in m:
@@ -1265,7 +1270,329 @@ def section_windows():
     print(t.round(3).to_string(index=False))
 
 
-SECTIONS = {"designs": section_designs, "cohorts": section_cohorts, "species": section_species, "windows": section_windows}
+# =============================================================================
+# timing  (new 2026-12-18, D-88): CAFO counts exist only in census years and are carried forward, so an event dated at census
+# year g happened in (g-5, g]. Three designs that do not use years g-4..g-1 as an untreated baseline, next to the stored ones.
+# =============================================================================
+TIMING_OUTCOMES = ["Poor MH Days", "Frequent Mental Distress"]
+TIMING_GAP = 4                      # years between a census year and the one before it, minus 1: the years g-4..g-1
+TIMING_N_BOOT = 300
+
+
+def _needs_pre(d):
+    """Keep never-treated counties and treated counties with at least one remaining year before their cohort year."""
+    first = d.groupby("fips").year.min()
+    return d[d.cohort.isna() | (d.fips.map(first) < d.cohort)].reset_index(drop=True)
+
+
+def _twfe_row(d, xcols):
+    m = pf.feols("y ~ D + " + " + ".join(xcols) + " | fips + year", data=d, vcov={"CRV1": "state_fips"})
+    t = m.tidy().loc["D"]
+    return dict(estimate=float(t["Estimate"]), se=float(t["Std. Error"]), p=float(t["Pr(>|t|)"]), n_obs=int(m._N))
+
+
+def _sample_info(d):
+    tr = d[d.cohort.notna()]
+    return dict(counties=int(d.fips.nunique()), treated_counties=int(tr.fips.nunique()),
+                switchers=int((d.groupby("fips").D.nunique() > 1).sum()),
+                cohorts=",".join(str(int(c)) for c in sorted(tr.cohort.unique())))
+
+
+def timing_cell(task):
+    """All D-88 rows for one CAFO type and size scope (module level: worker processes import it). Returns (rows, event-time
+    frames, by-cohort ATT(g,t) frames); every row carries cafo and scope."""
+    from scipy.stats import norm
+    import estimators as est
+    from script4_treatment import CENSUS_YEARS
+    from estimators import att_gt_table, base_period_covariates
+    ctype, scope = task
+    g = load_script_module("script4g-spillovers.py", "script4g")
+    controls, xcols = g.CONTROLS, [f"x{i + 1}" for i in range(len(g.CONTROLS))]
+    _df, designs, _p, _c = load_designs()
+    if (ctype, scope) != ("dairy", "large"):
+        _d, designs = cafo_designs(_df, ctype, scope, verbose=False)
+    rows, ev_rows, gt_rows = [], [], []
+    cell = dict(cafo=ctype, scope=scope)
+
+    def add(okey, tag, variant, estimator, d, res):
+        rows.append(dict(**cell, outcome=okey, design=tag, variant=variant, estimator=estimator, **res, **_sample_info(d)))
+        r = rows[-1]
+        print(f"  [{ctype}/{scope}] {okey} {tag} | {variant} | {estimator}: {r['estimate']:+.4f} ({r['se']:.4f}), p {r['p']:.3f}; "
+              f"N {r.get('n_obs', '')}, switchers {r['switchers']}, cohorts {r['cohorts']}", flush=True)
+
+    def fail(okey, tag, variant, estimator, ex):                # listed, not skipped silently
+        rows.append(dict(**cell, outcome=okey, design=tag, variant=variant, estimator=estimator, error=str(ex)[:200]))
+        print(f"  [{ctype}/{scope}] {okey} {tag} | {variant} | {estimator} FAILED: {str(ex)[:120]}", flush=True)
+
+    def cs_rows(okey, tag, variant, d, a):
+        _, agg = run_cs(d, "y", "cohort", xcols, n_boot=TIMING_N_BOOT, seed=g.CS_SEED, anticipation=a)
+        if agg.empty or not (agg.agg_level == "overall_ATT").any():
+            raise ValueError("no estimable cohort-year cell (fewer than 10 treated or comparison counties, or no base year)")
+        ov = agg[agg.agg_level == "overall_ATT"].iloc[0]
+        used = d[d.cohort.isna() | d.cohort.isin([c for c in d.cohort.dropna().unique() if (c - 1 - a) in set(d.year)])]
+        add(okey, tag, variant, "Callaway-Sant'Anna", used,
+            dict(estimate=float(ov.att), se=float(ov.se_state), p=float(2 * norm.sf(abs(ov.att / ov.se_state))), n_obs=len(used)))
+        e = agg[agg.agg_level == "event_time"].copy()
+        for k, v in dict(base_year=f"g-{1 + a}", design=tag, outcome=okey, scope=scope, cafo=ctype).items():
+            e.insert(0, k, v)
+        ev_rows.append(e)
+        return float(ov.att)
+
+    for okey in TIMING_OUTCOMES:
+        ocol = OUTCOMES[okey]
+        for dname, Dz in designs.items():
+            tag = "E2" if dname == "first expansion" else "E3"
+            d = usable_sample(Dz["data"], ocol, Dz["treat"], Dz["cohort"], controls)
+            if d.cohort.notna().sum() == 0 or d.D.nunique() < 2:
+                fail(okey, tag, "all", "all", "no treated county with a pre-period in the outcome's years"); continue
+            steps = [("stored: yearly panel", "TWFE", lambda: (d, _twfe_row(d, xcols)))]
+            da = _needs_pre(d[d.year.isin(CENSUS_YEARS)])
+            dc = _needs_pre(d[~(d.cohort.notna() & d.year.between(d.cohort - TIMING_GAP, d.cohort - 1))])
+
+            def stacked():
+                o = est.stacked_did(dc, y="y", controls=xcols)
+                o = o[o.kind == "overall"].iloc[0]
+                return dc, dict(estimate=float(o.est), se=float(o.se), p=float(o.p))
+            steps += [("(a) census years only", "TWFE", lambda: (da, _twfe_row(da, xcols))),
+                      ("(c) years g-4..g-1 dropped", "TWFE", lambda: (dc, _twfe_row(dc, xcols))),
+                      ("(c) years g-4..g-1 dropped", "Stacked DiD", stacked)]
+            got = {}
+            for variant, estimator, fn in steps:
+                try:
+                    dd, res = fn()
+                    if dd.D.nunique() < 2:
+                        raise ValueError("treatment does not vary in this sample")
+                    add(okey, tag, variant, estimator, dd, res); got[(variant, estimator)] = res["estimate"]
+                except Exception as ex:
+                    fail(okey, tag, variant, estimator, ex)
+            for variant, a in (("stored: yearly panel, base year g-1", 0), ("(b) yearly panel, base year g-5", TIMING_GAP)):
+                try:
+                    got[(variant, "CS")] = cs_rows(okey, tag, variant, d, a)
+                except Exception as ex:
+                    fail(okey, tag, variant, "Callaway-Sant'Anna", ex)
+            if (ctype, scope, okey, tag) == ("dairy", "large", "Poor MH Days", "E2"):   # anticipation = 0 must reproduce 2026-10-24_4d-estimators
+                assert abs(got[("stored: yearly panel", "TWFE")] - 0.0962736516527977) < 1e-8, "stored TWFE not reproduced"
+                assert abs(got[("stored: yearly panel, base year g-1", "CS")] - 0.0371822515715011) < 1e-8, "stored Callaway-Sant'Anna not reproduced"
+                print("  check: stored TWFE 0.0963 and Callaway-Sant'Anna 0.0372 reproduced to 1e-8")
+            # ATT(g,t) by cohort and year with base year g-5 (point estimates; D-88 addendum, D-90 iv)
+            wide = d.pivot_table(index="fips", columns="year", values="y", aggfunc="first")
+            cohorts = sorted(d.cohort.dropna().unique())
+            gt = pd.DataFrame(att_gt_table(wide, d.groupby("fips").cohort.first(), cohorts, sorted(d.year.unique()),
+                                           Xbase=base_period_covariates(d, cohorts, xcols, wide=wide), use_cov=True, anticipation=TIMING_GAP))
+            if len(gt):
+                for k, v in dict(design=tag, outcome=okey, scope=scope, cafo=ctype).items():
+                    gt.insert(0, k, v)
+                gt_rows.append(gt)
+    return rows, ev_rows, gt_rows
+
+
+def section_timing():
+    """D-88: large dairy."""
+    rows, ev_rows, _gt = timing_cell(("dairy", "large"))
+    res = pd.DataFrame(rows).drop(columns=["cafo", "scope"])
+    res.to_csv(out_file(tables_dir, "4a-timing", f"{TODAY}_results.csv"), index=False)
+    pd.concat(ev_rows, ignore_index=True).drop(columns=["cafo", "scope"]).to_csv(out_file(tables_dir, "4a-timing", f"{TODAY}_cs_event_time.csv"), index=False)
+
+    # stored event-time paths re-expressed relative to year -5 (point estimates only; no new estimation, no SEs)
+    paths = pd.read_csv(out_glob(tables_dir, "4d-estimators", "*_event_paths.csv")[-1])
+    paths = paths[(paths.kind == "event") & paths.outcome.isin(TIMING_OUTCOMES)]
+    ref = paths[paths.event_time == -5].set_index(["estimator", "design", "outcome"]).est
+    key = pd.MultiIndex.from_frame(paths[["estimator", "design", "outcome"]])
+    paths = paths.assign(est_ref_minus5=paths.est.values - ref.reindex(key).values)[["estimator", "design", "outcome", "event_time", "est", "est_ref_minus5"]]
+    paths.to_csv(out_file(tables_dir, "4a-timing", f"{TODAY}_paths_ref_minus5.csv"), index=False)
+    pd.set_option("display.width", 240)
+    print(res.drop(columns=[c for c in ["error"] if c in res]).round(4).to_string(index=False))
+
+
+TIMING_TYPES = ["dairy", "beef", "cattle", "hogs", "chickens", "aggregate"]   # D-90 and its addendum (owner); aggregate = all CAFOs (cattle + hogs + chickens, D-51)
+TIMING_SCOPES = ["large", "large_medium", "all"]
+TIMING_WORKERS = 5
+
+
+def section_timing_types():
+    """D-90: the D-88 designs for every type x size scope; Holm across the 18 cells within outcome x design x variant x estimator."""
+    from statsmodels.stats.multitest import multipletests
+    tasks = [(t, s) for t in TIMING_TYPES for s in TIMING_SCOPES]
+    with ProcessPoolExecutor(max_workers=TIMING_WORKERS) as ex:
+        out = list(ex.map(timing_cell, tasks))
+    res = pd.DataFrame([r for o in out for r in o[0]])
+    if "error" not in res:
+        res["error"] = np.nan
+    ok = res.error.isna() & res.p.notna()
+    res["p_holm_cells"] = np.nan
+    for _k, idx in res[ok].groupby(["outcome", "design", "variant", "estimator"]).groups.items():
+        res.loc[idx, "p_holm_cells"] = multipletests(res.loc[idx, "p"], method="holm")[1]
+    res.to_csv(out_file(tables_dir, "4a-timing", f"{TODAY}_by_type_results.csv"), index=False)
+    pd.concat([e for o in out for e in o[1]], ignore_index=True).to_csv(out_file(tables_dir, "4a-timing", f"{TODAY}_by_type_cs_event_time.csv"), index=False)
+    pd.concat([e for o in out for e in o[2]], ignore_index=True).to_csv(out_file(tables_dir, "4a-timing", f"{TODAY}_by_type_cohort_year.csv"), index=False)
+    print(f"  {int(ok.sum())} estimates, {int((~ok).sum())} failed or not estimable (listed in the results file, column error)")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# D-92: state bootstrap that keeps repeated states (a state drawn k times enters k times), with the SAME draws for every
+# estimate in a family, so that estimates can be compared with each other (Romano-Wolf; differences between groups).
+# estimators.run_cs keeps each drawn county once, which understates the SE (D-92); it is left unchanged here.
+# ---------------------------------------------------------------------------------------------------------------------
+RW_DRAWS, RW_SEED = 999, 20261218
+
+
+def _post_average(cells):
+    post = [r for r in cells if r["event_time"] >= 0]
+    return float(np.average([r["att"] for r in post], weights=[float(r["n_treated"]) for r in post])) if post else np.nan
+
+
+def cs_joint_bootstrap(d, real_state, xcols, draws, anticipation, stat=_post_average):
+    """Callaway-Sant'Anna (covariate-adjusted) statistic for one sample and its value in every bootstrap draw.
+    d: usable_sample-style frame (fips, year, y, cohort, x1..xk); real_state: Series fips -> state code shared across samples;
+    draws: list of arrays of state codes (the same list for every sample in the family). Returns (estimate, array of draws)."""
+    from estimators import att_gt_table, base_period_covariates
+    wide = d.pivot_table(index="fips", columns="year", values="y", aggfunc="first")
+    coh = d.groupby("fips").cohort.first().reindex(wide.index)
+    years, cohorts = sorted(d.year.unique()), sorted(d.cohort.dropna().unique())
+    Xb = base_period_covariates(d, cohorts, xcols, wide=wide)
+    est = stat(att_gt_table(wide, coh, cohorts, years, Xbase=Xb, use_cov=True, anticipation=anticipation))
+    st = real_state.reindex(wide.index).values
+    pos_by = {s_: np.flatnonzero(st == s_) for s_ in np.unique(st)}
+    Xarr = {y: Xb[y].reindex(wide.index) for y in Xb}
+    empty = np.array([], dtype=int)
+    boot = np.full(len(draws), np.nan)
+    for b, draw in enumerate(draws):
+        pos = np.concatenate([pos_by.get(s_, empty) for s_ in draw])
+        if len(pos) == 0:
+            continue
+        wb, cb = pd.DataFrame(wide.values[pos], columns=wide.columns), pd.Series(coh.values[pos])
+        xb = {y: pd.DataFrame(Xarr[y].values[pos], columns=Xarr[y].columns) for y in Xarr}
+        boot[b] = stat(att_gt_table(wb, cb, cohorts, years, Xbase=xb, use_cov=True, anticipation=anticipation))
+    return est, boot
+
+
+def _state_draws(all_states, n, seed):
+    rng = np.random.default_rng(seed)
+    return [rng.choice(all_states, size=len(all_states), replace=True) for _ in range(n)]
+
+
+def rw_cell(task):
+    """Worker: base-year g-5 estimate and its joint-bootstrap draws for one type x scope, every outcome and design."""
+    ctype, scope, draws = task
+    g = load_script_module("script4g-spillovers.py", "script4g")
+    controls, xcols = g.CONTROLS, [f"x{i + 1}" for i in range(len(g.CONTROLS))]
+    _df, designs, _p, _c = load_designs()
+    real_state = _df.groupby("fips")["state_fips"].first()
+    real_state.index = real_state.index.astype(int)
+    if (ctype, scope) != ("dairy", "large"):
+        _d, designs = cafo_designs(_df, ctype, scope, verbose=False)
+    out = []
+    for okey in TIMING_OUTCOMES:
+        for dname, Dz in designs.items():
+            tag = "E2" if dname == "first expansion" else "E3"
+            d = usable_sample(Dz["data"], OUTCOMES[okey], Dz["treat"], Dz["cohort"], controls)
+            est, boot = cs_joint_bootstrap(d, real_state, xcols, draws, TIMING_GAP)
+            out.append(dict(cafo=ctype, scope=scope, outcome=okey, design=tag, estimate=est, boot=boot))
+            print(f"  [{ctype}/{scope}] {okey} {tag}: {est:+.4f}, bootstrap SE {np.nanstd(boot, ddof=1):.4f}", flush=True)
+    return out
+
+
+def section_timing_rw():
+    """D-92: Romano-Wolf across the type x scope cells for the base-year g-5 Callaway-Sant'Anna estimate, per outcome and design."""
+    import inference_tools as it
+    from scipy.stats import norm
+    from statsmodels.stats.multitest import multipletests
+    df0, _designs, _p, _c = load_designs()
+    draws = _state_draws(np.sort(df0["state_fips"].dropna().unique()), RW_DRAWS, RW_SEED)
+    tasks = [(t, s_, draws) for t in TIMING_TYPES for s_ in TIMING_SCOPES]
+    with ProcessPoolExecutor(max_workers=TIMING_WORKERS) as ex:
+        cells = [r for o in ex.map(rw_cell, tasks) for r in o]
+    stored = pd.read_csv(out_glob(tables_dir, "4a-timing", "*_by_type_results.csv")[-1])
+    stored = stored[stored.variant.str.startswith("(b)")].set_index(["cafo", "scope", "outcome", "design"])
+    rows = []
+    for (okey, tag) in sorted({(c["outcome"], c["design"]) for c in cells}):
+        fam = [c for c in cells if c["outcome"] == okey and c["design"] == tag and np.isfinite(c["estimate"])]
+        B = np.column_stack([c["boot"] for c in fam])
+        ok = np.isfinite(B).all(axis=1)                         # draws in which every cell of the family is estimable
+        est = np.array([c["estimate"] for c in fam])
+        se = np.nanstd(B, axis=0, ddof=1)
+        t_obs, t_boot = est / se, (B[ok] - est) / se
+        p = 2 * norm.sf(np.abs(t_obs))
+        p_rw, p_holm = it.romano_wolf(t_obs, t_boot), multipletests(p, method="holm")[1]
+        for k, c in enumerate(fam):
+            key = (c["cafo"], c["scope"], okey, tag)
+            assert abs(stored.loc[key, "estimate"] - est[k]) < 1e-8, f"{key}: estimate differs from the stored by-type result"
+            rows.append(dict(cafo=c["cafo"], scope=c["scope"], outcome=okey, design=tag, estimate=est[k], se_bootstrap=se[k], p=p[k],
+                             p_romano_wolf=p_rw[k], p_holm=p_holm[k], cells_in_family=len(fam), draws_used=int(ok.sum()),
+                             se_stored_run_cs=float(stored.loc[key, "se"]), p_stored_run_cs=float(stored.loc[key, "p"]),
+                             switchers=int(stored.loc[key, "switchers"]), cohorts=stored.loc[key, "cohorts"]))
+    res = pd.DataFrame(rows)
+    res.to_csv(out_file(tables_dir, "4a-timing", f"{TODAY}_by_type_romano_wolf.csv"), index=False)
+    print("  check: every estimate equals the stored by-type result (1e-8)")
+    pd.set_option("display.width", 240); pd.set_option("display.max_rows", 200)
+    print(res.round(4).to_string(index=False))
+
+
+STEP_TYPES = ["dairy", "hogs"]          # D-91: large operations of these types
+STEP_YEARS = (2015, 2016)               # the step: change from 2015 to 2016
+STEP_GROUPS = ["R  first expansion 2017", "P1 expanded by 2012, no rise 2012-2017", "P2 expanded by 2012, rose again 2012-2017",
+               "P3 never expanded, present 2012 and 2017", "P4 first expansion 2022"]
+
+
+def section_step2016():
+    """D-91, SEs as D-92: the 2015-to-2016 change in Poor MH Days for groups of counties defined by when (and whether) their large-operation
+    count expanded, each against counties that never had a large operation of the type. With a pseudo-cohort of 2016 (base year 2015) the
+    cell ATT(2016, 2016) is the adjusted difference in (y_2016 - y_2015) between the group and the comparison counties. One set of state
+    draws (repeated states kept) is used for every group, so the difference between two groups' steps has a bootstrap SE too."""
+    from scipy.stats import norm
+    from script4_treatment import CENSUS_YEARS
+    g = load_script_module("script4g-spillovers.py", "script4g")
+    controls, xcols = g.CONTROLS, [f"x{i + 1}" for i in range(len(g.CONTROLS))]
+    ocol, (y0, y1) = OUTCOMES["Poor MH Days"], STEP_YEARS
+    df0, _designs, _p, _c = load_designs()
+    real_state = df0.groupby("fips")["state_fips"].first()
+    draws = _state_draws(np.sort(df0["state_fips"].dropna().unique()), RW_DRAWS, RW_SEED)
+
+    def step_stat(cells):
+        hit = [r["att"] for r in cells if r["year"] == y1]
+        return float(hit[0]) if hit else np.nan
+
+    rows, diffs = [], []
+    for ctype in STEP_TYPES:
+        d, _ = cafo_designs(df0, ctype, "large", verbose=False)
+        w = d[d.year.isin(CENSUS_YEARS)].pivot(index="fips", columns="year", values="_cafo_count").fillna(0)
+        add = d.groupby("fips")["add_year"].first().reindex(w.index)
+        rose = w[2017] > w[2012]
+        masks = [add == 2017, (add <= 2012) & ~rose, (add <= 2012) & rose, add.isna() & (w[2012] > 0) & (w[2017] > 0), add == 2022]
+        never = set(w.index[(w[CENSUS_YEARS] == 0).all(axis=1)])
+        z = d[["fips", "year", "state_fips", ocol] + controls].dropna().rename(columns={ocol: "y", **dict(zip(controls, xcols))})
+        z = z[z.year.isin([y0, y1])]
+        boots = {}
+        for gname, mask in zip(STEP_GROUPS, masks):
+            members = set(mask.index[mask.values])
+            assert not (members & never), "a group overlaps the comparison counties"
+            s = z[z.fips.isin(members | never)].copy()
+            s["cohort"] = np.where(s.fips.isin(members), float(y1), np.nan)
+            est, boot = cs_joint_bootstrap(s, real_state, xcols, draws, 0, stat=step_stat)
+            se = float(np.nanstd(boot, ddof=1))
+            both = s.groupby("fips").year.nunique() == 2                     # counties with the outcome and controls in both years
+            in_g = s.groupby("fips").cohort.first().notna()
+            rows.append(dict(cafo=ctype, group=gname, counties_in_group=len(members), n_group=int((both & in_g).sum()), n_comparison=int((both & ~in_g).sum()),
+                             step_2015_2016=est, se=se, p=float(2 * norm.sf(abs(est / se))), ci_lo=est - 1.96 * se, ci_hi=est + 1.96 * se))
+            boots[gname] = (est, boot)
+        eR, bR = boots[STEP_GROUPS[0]]
+        for gname in STEP_GROUPS[1:]:
+            eP, bP = boots[gname]
+            dd, se = eR - eP, float(np.nanstd(bR - bP, ddof=1))
+            diffs.append(dict(cafo=ctype, comparison=f"R minus {gname[:2]}", difference=dd, se=se, p=float(2 * norm.sf(abs(dd / se))),
+                              ci_lo=dd - 1.96 * se, ci_hi=dd + 1.96 * se))
+    res, dif = pd.DataFrame(rows), pd.DataFrame(diffs)
+    res.to_csv(out_file(tables_dir, "4a-timing", f"{TODAY}_step2016.csv"), index=False)
+    dif.to_csv(out_file(tables_dir, "4a-timing", f"{TODAY}_step2016_differences.csv"), index=False)
+    pd.set_option("display.width", 240)
+    print(f"Change in Poor MH Days {y0} to {y1}, group minus never-present counties (adjusted; {RW_DRAWS} state draws, repeated states kept):")
+    print(res.round(3).to_string(index=False))
+    print("Real cohort minus placebo group (same draws):")
+    print(dif.round(3).to_string(index=False))
+
+
+SECTIONS = {"designs": section_designs, "cohorts": section_cohorts, "species": section_species, "windows": section_windows,
+            "timing": section_timing, "timing-types": section_timing_types, "step2016": section_step2016, "timing-rw": section_timing_rw}
 
 
 def main():

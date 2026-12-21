@@ -4,6 +4,11 @@ Run state: CAFO estimates on `2026-10-25_panel.csv` (equals `2026-12-04_panel.cs
 
 Terms: **first expansion (E2)** = 1 from the first census wave in which a county's count of large dairies rises; **first entry (E3)** = 0 to 1 or more large dairies; **the control set** = the 8 pre-committed full-coverage controls (D-16, D-31); **PMHD** = poor mental health days per month; **FMD** = frequent mental distress per 100,000.
 
+**Correction and update, 2026-12-18 (later; owner's review).**
+- *Correction to section 4, item 2.* A Goodman-Bacon decomposition is not the missing piece. Existing outputs already show the gap is neither sample size (same 32,034 county-years: TWFE 0.096, Callaway-Sant'Anna 0.037) nor already-treated comparisons (0-7% of the pool, no negative weights; static stacked DiD 0.093). The gap is the baseline: static estimators compare with the whole pre-period, event-time estimators with year -1, and the pre-period coefficients sit at about -0.05 to -0.13 relative to year -1 under every estimator.
+- *Census timing.* Regressions are yearly, but CAFO counts are census values carried forward, so an event dated at census year g happened somewhere in (g-5, g] and year -1 may already be treated. Plan (draft, not run): `quality_reports/plans/2026-12-18_census-timing-gap-interaction.md` (D-88 timing designs, D-89 interaction with county effects and the 2007 CAFO count).
+- *Research question (owner).* County level: does the expansion of large livestock operations and slaughter sites change mental-health, mortality and crime outcomes in the rural counties that host them? Section 2 item 5 and section 4 item 4 are closed by this; employment data become an optional mechanism check.
+
 ---
 
 ## 1. Core outputs and their state

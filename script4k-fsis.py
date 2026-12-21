@@ -25,9 +25,13 @@ Sections (--only; default = all):
                                                                 -> <date>_4k-fsis_migrant_controls.csv, _migrant_correlations.csv
   interaction  statefe plus log(1 + C) and S x log(1 + C), C = any CAFO, large CAFO, large dairy, large beef (D-86 draft).
                                                                                                   -> <date>_4k-fsis_interaction_cafo.csv
+  interaction-fe  county and year effects, CAFO count fixed at a base census year b (2007, 2012; D-89):
+             y_it = a_i + l_t + b1 S_it + b3 S_it x log(1 + C_i,b) + X_it'g + e_it; only S varies within county, and S is yearly.
+             Also counties whose S changes by level of C, and a joint test of 3 leads of S.
+                                                  -> <date>_4k-fsis_interaction_fe.csv, _interaction_fe_switchers.csv
 Reads:  panel via script4_treatment.load_panel(); Data/merged/*_panel_fsis.csv (latest) through designs.fsis_designs;
         spatial also Data/clean/*_fsis_county_year_sites_2007_2025.csv and Data/clean/geo/*_us_counties.geojson
-Run:    PYTHONHASHSEED=0 python3 script4k-fsis.py [--only presence compare statefe spatial sdm migrant interaction]   (about 2 minutes; sdm about 1)
+Run:    PYTHONHASHSEED=0 python3 script4k-fsis.py [--only presence compare statefe spatial sdm migrant interaction interaction-fe]   (about 2 minutes; sdm about 1)
 Earlier FSIS designs (entry and exit, commuting zone, closure) are archived in z-archive/fsis-4k-4n-pre-merge/.
 """
 import warnings; warnings.filterwarnings("ignore")
@@ -422,6 +426,75 @@ def section_interaction(d):
     print("Saved:", out)
 
 
+INTERACT_BASE_YEARS = (2007, 2012)             # D-89 (owner): the census year at which the CAFO count is fixed; both are run
+INTERACT_LEADS = 3                             # leads of S in the pre-trend check
+
+
+def section_interaction_fe(d):
+    """D-89: y ~ S + S x log(1 + C_base) + controls | county + year, state-clustered. C_base is the county's CAFO count in one census
+    year, so it is constant within county (its main effect is absorbed) and b1, b3 are identified by yearly changes in S only."""
+    d = d.sort_values(["fips", "year"]).copy()
+    for k in range(1, INTERACT_LEADS + 1):                   # S in year t+k, from the full FSIS panel years (before the sample cut)
+        d[f"S_lead{k}"] = d.groupby("fips")[TREAT].shift(-k).where(d.groupby("fips")["year"].shift(-k) == d["year"] + k)
+    rows, sw = [], []
+    for b in INTERACT_BASE_YEARS:
+        for cname, col in INTERACT_C.items():
+            base = d.loc[d.year == b].set_index("fips")[col].fillna(0)        # D-34: a missing census-year count from 2002 on is 0
+            L0 = np.log1p(d["fips"].map(base))
+            for okey, ocol in OUTCOMES.items():
+                z = presence_sample(d, ocol)
+                z = z.join(L0.rename("L0")).join(d[[f"S_lead{k}" for k in range(1, INTERACT_LEADS + 1)]])
+                z = z[z["L0"].notna()]
+                z["SL"] = z["S"] * z["L0"]
+                switch = z.groupby("fips")["S"].nunique() > 1
+                l0 = z.groupby("fips")["L0"].first()
+                pos = l0[l0 > 0]
+                cut = pos.quantile([1 / 3, 2 / 3]).values if len(pos) else [np.nan, np.nan]
+                grp = pd.Series(np.where(l0 == 0, "C = 0", np.where(l0 <= cut[0], "low", np.where(l0 <= cut[1], "middle", "high"))), index=l0.index)
+                for gname in ("C = 0", "low", "middle", "high"):
+                    sw.append(dict(base_year=b, cafo_measure=cname, outcome=okey, group=gname, counties=int((grp == gname).sum()),
+                                   counties_S_changes=int((switch & (grp == gname)).sum())))
+                if z["S"].nunique() < 2 or z.loc[switch.reindex(z.fips).values, "L0"].nunique() < 2:
+                    print(f"  {b} {cname} {okey}: no variation to identify the interaction, skipped"); continue
+                m = pf.feols("y ~ S + SL + " + " + ".join(XCOLS) + " | fips + year", data=z, vcov={"CRV1": "state_fips"})
+                t = m.tidy()
+                row = dict(base_year=b, cafo_measure=cname, cafo_column=col, outcome=okey, N=int(m._N), counties=int(z.fips.nunique()),
+                           counties_S_changes=int(switch.sum()), counties_S_changes_C_positive=int((switch & (l0 > 0)).sum()),
+                           years=f"{int(z.year.min())}-{int(z.year.max())}", mean_L0=float(l0.mean()))
+                for term, key in (("S", "S"), ("SL", "SxlogC")):
+                    row.update({f"b_{key}": float(t.loc[term, "Estimate"]), f"se_{key}": float(t.loc[term, "Std. Error"]),
+                                f"p_{key}": float(t.loc[term, "Pr(>|t|)"])})
+                # pre-trend check: 3 leads of S and of S x log(1 + C_base), joint Wald test of the 6 coefficients
+                zl = z.dropna(subset=[f"S_lead{k}" for k in range(1, INTERACT_LEADS + 1)]).copy()
+                lead_terms = []
+                for k in range(1, INTERACT_LEADS + 1):
+                    zl[f"SL_lead{k}"] = zl[f"S_lead{k}"] * zl["L0"]
+                    lead_terms += [f"S_lead{k}", f"SL_lead{k}"]
+                try:
+                    ml = pf.feols("y ~ S + SL + " + " + ".join(lead_terms + XCOLS) + " | fips + year", data=zl, vcov={"CRV1": "state_fips"})
+                    names = list(ml._coefnames)
+                    R = np.zeros((len(lead_terms), len(names)))
+                    for i, nm in enumerate(lead_terms):
+                        R[i, names.index(nm)] = 1.0
+                    w = ml.wald_test(R=R, distribution="F")
+                    row.update(leads_joint_p=float(w["pvalue"]), leads_N=int(ml._N))
+                except Exception as ex:
+                    row.update(leads_joint_p=np.nan, leads_error=str(ex)[:150])
+                rows.append(row)
+    res = pd.DataFrame(rows)
+    res["p_SxlogC_holm_7"] = res.groupby(["base_year", "cafo_measure"])["p_SxlogC"].transform(lambda p: multipletests(p, method="holm")[1])
+    res["spec"] = ("county + year FE; S + S x log(1 + C_base); control set of 8; CRV1 by state; window "
+                   f"{FSIS_WINDOW[0]}-{FSIS_WINDOW[1]}; D-89")
+    out = safe_out(f"{TODAY}_interaction_fe.csv")
+    res.to_csv(out, index=False)
+    out2 = safe_out(f"{TODAY}_interaction_fe_switchers.csv")
+    pd.DataFrame(sw).to_csv(out2, index=False)
+    pd.set_option("display.width", 240)
+    print(res[["base_year", "cafo_measure", "outcome", "b_S", "se_S", "p_S", "b_SxlogC", "se_SxlogC", "p_SxlogC", "p_SxlogC_holm_7",
+               "leads_joint_p", "N", "counties_S_changes", "counties_S_changes_C_positive"]].round(4).to_string(index=False))
+    print("Saved:", out, "and", out2)
+
+
 def section_presence(d):
     rows = []
     for okey, ocol in OUTCOMES.items():
@@ -440,7 +513,8 @@ def section_presence(d):
 
 
 SECTIONS = {"presence": section_presence, "compare": section_compare, "statefe": section_statefe, "spatial": section_spatial,
-            "sdm": section_sdm, "migrant": section_migrant, "interaction": section_interaction}
+            "sdm": section_sdm, "migrant": section_migrant, "interaction": section_interaction,
+            "interaction-fe": section_interaction_fe}
 
 
 def main():

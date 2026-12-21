@@ -469,7 +469,7 @@ def event_study_frame(data, ocol, controls, extra=(), clip=8):
 
 
 def att_gt_table(wide, cohort_of, cohorts, years, keep_fips=None,
-                 Xbase=None, use_cov=False, min_n=10):
+                 Xbase=None, use_cov=False, min_n=10, anticipation=0):
     """All ATT(g,t) for one outcome. `wide` is fips x year. Unchanged from script4a.
 
     use_cov=False  unconditional.   use_cov=True  outcome-regression adjusted: fit dY = X'b on the
@@ -478,12 +478,17 @@ def att_gt_table(wide, cohort_of, cohorts, years, keep_fips=None,
     (D-44): at g-1 for every post-treatment cell, at year t for a pre-treatment cell before the base year,
     as in R `did`, `csdid` and `moderndid`. Cells too thin to fit, or with no covariates for that year,
     fall back to the unconditional estimate and are flagged fallback=1.
+
+    anticipation = a (D-88; default 0 changes nothing): the base year is g-1-a and a county counts as a comparison for
+    year t only if it is never treated or first treated after max(t, g) + a, so the a years before a cohort's dated
+    start are not used as a baseline or as untreated comparison years. With census-dated events a = 4 puts the base
+    year at the previous census year g-5. event_time stays t - g.
     """
     out = []
     idx = wide.index if keep_fips is None else wide.index.intersection(keep_fips)
     coh = cohort_of.reindex(idx)
     for g in cohorts:
-        base = g - 1
+        base = g - 1 - anticipation
         if base not in wide.columns:
             continue
         treated = idx[(coh == g).values]
@@ -493,7 +498,7 @@ def att_gt_table(wide, cohort_of, cohorts, years, keep_fips=None,
             if t == base or t not in wide.columns:
                 continue
             Xb = Xbase.get(min(t, base)) if (use_cov and Xbase) else None
-            ctrl = idx[((coh.isna()) | (coh > max(t, g))).values]
+            ctrl = idx[((coh.isna()) | (coh > max(t, g) + anticipation)).values]
             d_all = wide[t] - wide[base]
             dt, dc = d_all.reindex(treated).dropna(), d_all.reindex(ctrl).dropna()
             if len(dt) < min_n or len(dc) < min_n:
@@ -527,6 +532,25 @@ def att_gt_table(wide, cohort_of, cohorts, years, keep_fips=None,
     return out
 
 
+def bootstrap_resampler(wide, cohort_of, Xbase):
+    """State (cluster) bootstrap frames for att_gt_table, with repeated clusters kept (D-93).
+
+    Returns resample(fips_drawn) -> (wide_b, cohort_b, Xbase_b), where fips_drawn lists the counties of the drawn states and a
+    county appears once for every time its state was drawn. The frames have a fresh 0..n-1 index, so a repeated county is a
+    separate row; pass them to att_gt_table in place of wide, cohort_of and Xbase (no keep_fips). Before D-93 each drawn
+    county was kept once (pd.unique), which is a subsample and understates the standard error.
+    """
+    coh = cohort_of.reindex(wide.index).values
+    Xal = {y: X.reindex(wide.index) for y, X in (Xbase or {}).items()}
+
+    def resample(fips_drawn):
+        pos = wide.index.get_indexer(fips_drawn)
+        pos = pos[pos >= 0]
+        return (pd.DataFrame(wide.values[pos], columns=wide.columns), pd.Series(coh[pos]),
+                {y: pd.DataFrame(X.values[pos], columns=X.columns) for y, X in Xal.items()})
+    return resample
+
+
 def base_period_covariates(d, cohorts, xcols, wide=None, outcome_lags=0):
     """Covariates for every year in `d`, standardised within that year, keyed by year.
 
@@ -548,11 +572,12 @@ def base_period_covariates(d, cohorts, xcols, wide=None, outcome_lags=0):
     return Xbase
 
 
-def run_cs(df, ocol, cohort_col, xcols, n_boot=300, seed=20260928, outcome_lags=0):
+def run_cs(df, ocol, cohort_col, xcols, n_boot=300, seed=20260928, outcome_lags=0, anticipation=0):
     """Covariate-adjusted CS for one outcome, bootstrap over states.
 
-    Mirrors the structure of script4a's A6 loop (same seed, same draws, same SE definition).
+    Mirrors the structure of script4a's A6 loop (same seed, same draws, same SE definition). A state drawn k times enters k times (D-93).
     Returns (att_gt DataFrame, aggregated DataFrame with event-time rows and one overall row).
+    anticipation is passed to att_gt_table (D-88); the overall row still averages event times >= 0.
     """
     cohorts = sorted(df.loc[df[cohort_col].notna(), cohort_col].unique())
     d = df[["fips", "year", "state_fips", cohort_col, ocol] + xcols].dropna(subset=[ocol])
@@ -566,18 +591,18 @@ def run_cs(df, ocol, cohort_col, xcols, n_boot=300, seed=20260928, outcome_lags=
 
     states = state_of.dropna().unique()
     by_state = {s: state_of.index[state_of == s] for s in states}
-    pt = att_gt_table(wide, cohort_of, cohorts, years, Xbase=Xbase, use_cov=True)
+    pt = att_gt_table(wide, cohort_of, cohorts, years, Xbase=Xbase, use_cov=True, anticipation=anticipation)
     if not pt:
         return pd.DataFrame(), pd.DataFrame()
 
     keys = [(r["cohort"], r["year"]) for r in pt]
     boot, boot_overall, boot_e = {k: [] for k in keys}, [], {}
     rng = np.random.default_rng(seed)
+    resample = bootstrap_resampler(wide, cohort_of, Xbase)
     for _ in range(n_boot):
         draw = rng.choice(states, size=len(states), replace=True)
-        fips_b = pd.Index(np.concatenate([by_state[s].values for s in draw]))
-        pb = att_gt_table(wide, cohort_of, cohorts, years,
-                          keep_fips=pd.Index(pd.unique(fips_b)), Xbase=Xbase, use_cov=True)
+        wide_b, cohort_b, Xbase_b = resample(np.concatenate([by_state[s].values for s in draw]))   # repeated states kept (D-93)
+        pb = att_gt_table(wide_b, cohort_b, cohorts, years, Xbase=Xbase_b, use_cov=True, anticipation=anticipation)
         m = {(r["cohort"], r["year"]): r["att"] for r in pb}
         for k in keys:
             if k in m:

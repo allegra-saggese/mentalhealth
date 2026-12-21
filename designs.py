@@ -177,11 +177,13 @@ def _two_designs(d, never_present, label_counts):
 
 def cafo_designs(df, ctype, scope, verbose=True):
     """Panel and designs for one CAFO type and size scope. ctype: dairy, beef, cattle, hogs, chickens, or aggregate (the panel's generic
-    small/medium/large_cafo columns: cattle, hogs and chickens only, no double counting, D-51); scope: large, or all (small + medium + large).
+    small/medium/large_cafo columns: cattle, hogs and chickens only, no double counting, D-51); scope: large, large_medium (medium + large; D-90),
+    or all (small + medium + large).
     The dairy treatment columns that the stage-4 code reads (TREATMENT_COLUMNS) are overwritten by the chosen type's: T1, T3, T4, add_year and E2 from
     species_treatments, and E3 by the same wave rule (first census wave with a count above zero after a zero). The two designs are rebuilt as
     load_designs does. For dairy / large the rebuilt columns are checked against the panel's own (max abs difference < 1e-12)."""
-    bins = ["large"] if scope == "large" else ["small", "medium", "large"]
+    assert scope in ("large", "large_medium", "all"), f"unknown size scope {scope}"
+    bins = {"large": ["large"], "large_medium": ["medium", "large"], "all": ["small", "medium", "large"]}[scope]
     d = df.copy()
     if ctype == "aggregate":
         for b in ("small", "medium", "large"):
