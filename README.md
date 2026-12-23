@@ -10,18 +10,20 @@ This project combines US health, crime, population, and agriculture data into on
 - **Python 3.13** (results produced on 3.13.5; macOS). Install the pinned packages with either
   `pip install -r requirements.txt` or `conda env create -f environment.yml` (the conda file installs Python and then the same pinned `requirements.txt`).
   Key packages: `pandas`, `numpy`, `scipy`, `matplotlib`, `seaborn`, `scikit-learn`, **`pyfixest`** (all estimation), `statsmodels` and `wildboottest` (multiple-testing corrections and wild cluster bootstrap), `requests`, `openpyxl`, `pyarrow`; optional `plotly` + `kaleido` for maps.
-- **R 4.x** only for `R/honestdid.R` (Rambachan–Roth sensitivity analysis): `install.packages("HonestDiD")` (see `r-requirements.txt`).
+- **R 4.6** for two robustness steps: `R/honestdid.R` (Rambachan–Roth sensitivity analysis, package `HonestDiD`) and `R/dcdh.R` (de Chaisemartin–D'Haultfoeuille estimator, packages `DIDmultiplegtDYN` and `polars`; called by `script4d`). `R/cs_crosscheck.R` (package `did`) is a one-off check. Versions are pinned in `renv.lock`: `install.packages("renv"); renv::restore(lockfile = "renv.lock")`. The core regressions need no R.
+- `requirements-crosscheck.txt` lists the extra Python packages used only by the cross-check of the estimators; the pipeline does not need them.
 - **LaTeX (`pdflatex`)** only for compiling the table and slide fragments written by `script4e`; without it the `.tex` files are still written.
 - Shared helpers: `packages.py` (imports and directory definitions) and `functions.py` (FIPS normalization, CSV fallback readers, USDA NASS API wrappers, `latest_file_glob()`, `normalize_panel_key()`, `log_per10k()`, `load_county_geojson()`).
 - **Credentials are read from the environment only, never from code:** `USDA_NASS_API_KEY` (`script0b`, `qa-scripts/pull_2022_cattle_totals.py`) and `HUD_API_TOKEN` (not needed now: the HUD ZIP-county step reads local crosswalk files). Both are free to request from the agencies.
 - `script0c` (Part 2) downloads SAIPE, BLS LAUS, SAHIE and Census PEP directly (no key); the BLS host `download.bls.gov` must be reachable.
 
-### Hardcoded paths that must change per user
-| Script | Variable | What it points to |
-|--------|----------|-------------------|
-| `packages.py` | `db_base = os.path.expanduser("~/Dropbox/Mental")` | Dropbox root — all other paths derive from this |
+### Where the data are
 
-**Fix `db_base` in `packages.py` first.** All directory paths in all other scripts are derived from `db_data = db_base/Data` and will resolve correctly once the root is set.
+All paths derive from one folder, the one that holds `Data/`. It is `~/Dropbox/Mental` unless the environment variable `MENTALHEALTH_ROOT` names another:
+
+```bash
+export MENTALHEALTH_ROOT=/path/to/folder
+```
 
 ---
 
@@ -41,7 +43,9 @@ mentalhealth/
 ├── slides/                    # Beamer decks; slides/generated is a link to the Dropbox output/latex/slides folder (git-ignored)
 ├── templates/                 # decision record, session log and the two hand-written covariate-exclusion LaTeX tables (latex-fragments/)
 ├── tests/                     # test_spatial, test_triangulation, test_inference_tools (run as scripts), test_precommit.sh, compare_outputs.py
-├── requirements.txt, environment.yml, r-requirements.txt   # pinned environment
+├── run_all.py                 # runs the pipeline in order, by stage (data, descriptives, core, robustness, extensions)
+├── requirements.txt, environment.yml, renv.lock, r-requirements.txt   # pinned environment (Python; R)
+├── scripts/                   # repository tools: data_manifest.py (input files and checksums), commit gate, figure check
 ├── qa-scripts/                # one-off diagnostics (not part of the run order)
 ├── code-audit/plans/          # internal documentation: decision register, run state, dated notes ("Internal documentation" below)
 ├── first-stage-testing/       # first-phase pilots, kept for provenance, NOT run (see its README)
@@ -57,14 +61,18 @@ Data/
 │   ├── cdc/          # CDC WONDER deaths-of-despair annual CSVs
 │   │                 #   pattern: cty-level-deathsofdespair-YYYY.csv
 │   ├── crime/
-│   │   └── total-v1/ # FBI UCR annual incident CSVs (~7 GB combined in memory)
+│   │   └── total-v1/ # Cleaned_crime_YY.csv, NIBRS arrestee data already cleaned in 2023 (~7 GB combined in memory)
 │   ├── fips/         # FIPS crosswalk .txt files (foruse_*.txt)
 │   ├── mental/       # County Health Rankings annual CSVs
 │   ├── nchs/         # NCHSurb-rural-codes.csv (single file)
 │   ├── population/   # US Census population CSVs (4 vintage files)
 │   ├── usda/         # USDA NASS fallback .dta files (used if API fails)
-│   └── fsis/         # USDA FSIS FOIA inspection CSVs
+│   ├── fsis/         # USDA FSIS FOIA inspection CSVs
+│   ├── hud-icrps/    # HUD-USPS ZIP crosswalk workbooks (only ZIP-County is read)
+│   ├── annual_controls/, census2000/   # files script0c downloaded (SAIPE, LAUS, SAHIE, PEP; Census 2000 P021)
+│   └── cz/           # USDA ERS 2020 commuting zones (script4g)
 │
+├── manual-inputs/    # the one input no script can rebuild (April 2026 FSIS county codes, read by script0e) and its README
 ├── clean/            # Panel-ready inputs only (~8 files per run)
 │   └── diagnostic/   # Intermediates + QA CSVs from all script0* runs
 │
@@ -129,7 +137,7 @@ Each script reads from `Data/raw/` and writes panel-ready CSVs to `Data/clean/`.
 | `script0e-fsis-clean-all.py` | FSIS build, one script with sections `extract` (raw FOIA to establishment-year panel), `size-panel` (type, primary activity, species, size by activity; county codes reused from the April 2026 run) and `fills` (manual ZIP, deterministic, manual county label); one county-summary builder | `*_fsis_county_year_fips_est_size_type_summary_filled.csv`; section `fsis-panel` builds the one file script0f merges: sites, six activity types (slaughter only, processing only, both, other, primary slaughter, primary processing), species, size (D-82) |
 | `script0f-generate-panel.py` | **Master panel builder** (the only script that writes the panel) — builds the rural county-year panel from the newest clean file of each source, forward-fills CAFO census data to all years, applies `non_large_metro == 1` filter, derives crude rate columns, CHR count imputation, rate standardization, column cleanup | `Data/merged/*_panel*.csv` (in `Data/merged/`, not `clean/`) |
 
-**FSIS fills** (section `fills`; each step fills blanks only and never overwrites an existing `fips_code`): manual ZIP to FIPS, deterministic completion (ZIP, Connecticut, city+state, establishment history), manual county-label to FIPS; a missing manual template skips its step. The earlier `script0e-slaughterhouses` / `script0i` / `script0l` files are in `z-archive/fsis-scripts-pre-combine/`.
+**FSIS fills** (section `fills`; each step fills blanks only and never overwrites an existing `fips_code`): manual ZIP to FIPS, deterministic completion (ZIP, Connecticut, city+state, establishment history), manual county-label to FIPS (the list is `MANUAL_COUNTY_LABELS` in the script). The earlier `script0e-slaughterhouses` / `script0i` / `script0l` files are in `z-archive/fsis-scripts-pre-combine/`.
 
 ### Stage 1 — QA and descriptive work (before analysis; none of these writes the panel)
 
@@ -170,14 +178,32 @@ The ridge/LASSO pilot (`script3-ridge.py`) and the first single-file model test 
 
 ## Running the reported results
 
-After the panel exists in `Data/merged/` (stages 0–1), the reported results are produced in this order. Each script writes dated files to `Data/output/`; the exhibit scripts read the newest file, so run in order and archive old outputs first (convention under the Dropbox data tree above; run state in `code-audit/plans/2026-10-17_MODEL-RUN-STATE.md`).
+**One command.** `run_all.py` runs the steps in order, stops at the first failure and keeps one log per step in `quality_reports/run_logs/` (local).
+
+```bash
+python3 scripts/data_manifest.py --check     # are all input files here, and unchanged? (list: code-audit/DATA_MANIFEST.tsv)
+python3 run_all.py                           # everything, from the raw files
+python3 run_all.py --stage data              # only rebuild the panel (about 20 minutes)
+python3 run_all.py --stage core              # only the reported regressions and their tables, from the panel already built
+python3 run_all.py --list                    # print the steps
+```
+
+| Stage | What it runs |
+|---|---|
+| `data` | `script0a` to `script0f`: raw files to the panel; uses only saved files, no API key needed |
+| `descriptives` | `script1a` to `script1d` |
+| `core` | the reported regressions (`script4a --only designs`) and their tables (`script4e --only tables`). For now this step also fits some robustness specifications |
+| `robustness` | every check on the core results, then the appendix, evidence table and figures |
+| `extensions` | slaughterhouses (FSIS), including the interaction with large dairies |
+
+The steps by hand, in the same order apart from the maps. After the panel exists in `Data/merged/` (stage 0), the reported results are produced in this order. Each script writes dated files to `Data/output/`; the exhibit scripts read the newest file, so run in order and archive old outputs first (convention under the Dropbox data tree above; run state in `code-audit/plans/2026-10-17_MODEL-RUN-STATE.md`).
 
 **Set `PYTHONHASHSEED=0` before running.** `pyfixest`'s results depend on Python's per-process string-hash seed: the same script run twice can differ by about 2e-5 in the standard errors (coefficients by about 1e-8) depending on the seed. Nothing material changes, but unseeded runs are not byte-for-byte reproducible. `environment.yml` sets it automatically for the conda environment; otherwise export it.
 
 ```bash
 export PYTHONHASHSEED=0
 python3 script1a-panel-qa.py; python3 script1b-tables.py; python3 script1c-figures.py   # stage 1 (script1d-maps.py with PNG runs later, before the FSIS deck)
-python3 script4a-estimates.py                                        # designs (~7 min), cohorts (~30 min), species (~25 min), windows (~10 min)
+python3 script4a-estimates.py                                        # designs (~7 min), cohorts (~30 min), species (~25 min), windows (~10 min), then the census-timing checks: timing, timing-types, step2016, timing-rw
 python3 script4g-spillovers.py; python3 script4k-fsis.py             # spillovers; FSIS presence, spatial and interaction
 python3 script4b-diagnostics.py --only controls                      # control roster; reads script4a designs output, so it comes after 4a
 python3 script4b-diagnostics.py --only leads pretrends balance control-set species-counts outcome-smoothing honestdid control-groups && Rscript R/honestdid.R   # diagnostics, sensitivity analysis
@@ -214,9 +240,12 @@ No raw data is stored in this repository (`*.csv` and `*.xlsx` are git-ignored);
 | USDA NASS Census of Agriculture, CAFO operations by size | `script0b` | Public, via the NASS Quick Stats API (free key; `USDA_NASS_API_KEY`); `.dta` fallbacks in `raw/usda` |
 | County Health Rankings | `script0c` | Public annual CSVs from County Health Rankings & Roadmaps, manual download to `raw/mental` |
 | CDC WONDER deaths of despair (county-year) | `script0c` | Public-use extracts by manual query (annual CSVs); WONDER's data-use restrictions apply, and counts below 10 are suppressed by CDC |
-| FBI UCR / NIBRS annual incident files (arrestee segment) | `script0d` | Public bulk files, manual download to `raw/crime/total-v1` |
+| NIBRS arrestee records | `script0d` | `raw/crime/total-v1` holds files **already cleaned in 2023** (`Cleaned_crime_YY.csv`), not the original download. The script that made them is not in this repository yet, and the exact source is being confirmed, so the crime outcomes can be rebuilt only from these files |
+| HUD-USPS ZIP crosswalk | `script0e` | Public copy at DataLumos (project 219325), manual download to `raw/hud-icrps` |
+| USDA ERS commuting zones (2020) | `script4g` | Public, manual download to `raw/cz` |
+| County outlines (Plotly) | `script4b`, `script4g`, `script4k` | Public; saved once in `Data/clean/geo/` (address in its `SOURCE.txt`) |
 | NCHS urban-rural classification | `script0a` | Public NCHS file, manual download to `raw/nchs` |
-| USDA FSIS establishment data | `script0e` (earlier versions in `z-archive/fsis-scripts-pre-combine/`) | **FOIA response (April 2026), not redistributable**; ZIP-to-county fill uses the HUD USPS crosswalk API (`HUD_API_TOKEN`) |
+| USDA FSIS establishment data | `script0e` (earlier versions in `z-archive/fsis-scripts-pre-combine/`) | **FOIA response (April 2026), not redistributable**; ZIP-to-county fill reads the saved HUD crosswalk workbooks. Some county codes come from one April 2026 file in `Data/manual-inputs/`, also not redistributable |
 | SAIPE, BLS LAUS, SAHIE, Census PEP | `script0c` | Public; downloaded automatically |
 
 Replicating without the FSIS file is possible for everything except the slaughterhouse analyses (`script4k`, the `fsis-deck` section of `script4e`, the FSIS parts of `script4g` and `script1d`, and the FSIS columns of the panel).
@@ -272,15 +301,16 @@ Based on coverage audits (`script1a`):
 | `YYYY-MM-DD_panel_census_years.csv` | USDA census years only: 2002, 2007, 2012, 2017, 2022 |
 | `YYYY-MM-DD_panel_fsis.csv` | 2007+ with FSIS columns (215 cols, 46,129 rows in the 2026-12-04 build) |
 
-### How to load the latest panel
-```python
-from functions import latest_file_glob, normalize_panel_key
-import pandas as pd, os
+### Which panel the results use
 
-merged_dir = os.path.expanduser("~/Dropbox/Mental/Data/merged")
-path = latest_file_glob(merged_dir, "*_panel.csv")
-df = pd.read_csv(path, low_memory=False)
-df = normalize_panel_key(df, dropna=True)
+`packages.py` names the panel version (`PANEL_VERSION`, 2026-12-04) and the checksum of both panel files. Every script finds the panel through `pinned_panel()`, which takes the newest file and stops if its contents are not that version. After an approved rebuild, update those lines; to try a new build once, set `MENTALHEALTH_ANY_PANEL=1`.
+
+```python
+from packages import pinned_panel
+from functions import normalize_panel_key
+import pandas as pd
+
+df = normalize_panel_key(pd.read_csv(pinned_panel("panel"), low_memory=False), dropna=True)      # or "panel_fsis"
 ```
 
 ---

@@ -37,7 +37,7 @@ from matplotlib.ticker import StrMethodFormatter
 
 import figstyle
 from functions import latest_file_glob, normalize_panel_key, read_and_prepare, to_numeric_series
-from packages import db_data, figs_dir, keep_previous, tables_dir, tagged
+from packages import db_data, figs_dir, keep_previous, pinned_panel, tables_dir, tagged
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Paths and constants (shared set-up, defined once)
@@ -127,7 +127,7 @@ def pct_filled(series):
 
 @lru_cache(maxsize=None)
 def merged_path(pattern):
-    return latest_file_glob(str(MERGED_DIR), pattern)
+    return pinned_panel(pattern.removeprefix("*_").removesuffix(".csv"))      # "*_panel.csv" -> the panel version set in packages.py
 
 
 @lru_cache(maxsize=None)

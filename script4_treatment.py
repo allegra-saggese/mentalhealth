@@ -5,7 +5,7 @@ script4_treatment.py -- shared panel, treatment, outcome and control definitions
 
 Provides: load_panel() (panel plus treatment variables), OUTCOMES, COVARIATE_ORDER / COVARIATE_EXCLUDED (the control set),
           CORE_TREATMENTS, SPEC_EXTRA_REGRESSORS, REPORT_* (what the exhibits show), and the output directories.
-Reads:    the newest Data/merged/*_panel.csv
+Reads:    Data/merged/*_panel.csv (the version set in packages.py: pinned_panel)
 Rule:     from 2002 on a missing cafo_{species}_* count is set to zero; 2000-01 stay missing (D-34).
 Run:      imported only; not run directly.
 Method:   METHODS.md section 1. Decisions: D-16 (control set), D-32 (reported set), D-34 (zero rule).
@@ -205,7 +205,7 @@ def load_panel(animal="dairy", verified_waves_only=False):
     attached. `verified_waves_only=True` drops the 2022 wave from event definitions
     (not from the panel), for the robustness cut where NASS totals are unavailable.
     """
-    path = latest_file_glob(MERGED_DIR, "*_panel.csv")
+    path = pinned_panel("panel")
     df = pd.read_csv(path, low_memory=False)
     df["fips"] = df["fips"].astype(str).str.zfill(5)
     df["state_fips"] = df["fips"].str[:2]

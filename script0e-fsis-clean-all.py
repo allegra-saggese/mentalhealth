@@ -25,7 +25,6 @@ Data assumptions (full text: code-audit/plans/CONTROL-DECISION-REGISTER.md, D-71
      one October snapshot per year.
 Plan: quality_reports/plans/2026-12-03_combine-fsis-scripts.md.
 Run:  PYTHONHASHSEED=0 python3 script0e-fsis-clean-all.py [--only extract size-panel hud-lookup fills directory-years fsis-panel] [--skip-manual-county]
-                                                          [--require-manual-county]
 """
 import argparse
 import io
@@ -49,6 +48,7 @@ from packages import db_data, diagnostic_dir
 
 clean_dir = os.path.join(db_data, "clean")
 qa_dir = os.path.join(db_data, "FOIA-USDA-request", "qa-fsis")
+manual_inputs_dir = os.path.join(db_data, "manual-inputs")   # inputs no script can rebuild; each is described in the README of that folder
 os.makedirs(diagnostic_dir, exist_ok=True)
 os.makedirs(qa_dir, exist_ok=True)
 today_str = date.today().strftime("%Y-%m-%d")
@@ -126,7 +126,6 @@ INTERIM_SRC = DATED + r"fsis_establishment_year_fips_size_type_interim_priorfips
 COUNTY_SRC = DATED + r"fsis_county_year_fips_est_size_type_summary_priorfips\.csv$"
 FIPS_KEY = DATED + r"fips_full\.csv$"
 HUD_LOOKUP = DATED + r"fsis_zip_year_fips_lookup_from_hud_bulk\.csv$"
-MANUAL_COUNTY = DATED + r"fsis_missing_county_labels_manual_template\.csv$"
 
 # HUD-USPS ZIP-County crosswalk files (one workbook per quarter, downloaded by hand from DataLumos project 219325).
 HUD_ZIP_COUNTY_DIR = os.path.join(db_data, "raw", "hud-icrps", "HUD-USPS ZIP Crosswalk", "ZIP-County")
@@ -145,6 +144,23 @@ MANUAL_ZIP_DECISIONS = {
 MANUAL_CITY_DECISIONS = {
     ("WI", "TWO RIVERS"): ("55071", "Manitowoc County, WI", "ZIP in the file (45241) is an Ohio ZIP; ZIP appears mistyped; county from the city in the file, 2026-12-04"),
     ("TN", "OBION"): ("47131", "Obion County, TN", "ZIP in the file (38200) is not a listed ZIP; ZIP appears mistyped; county from the city in the file, 2026-12-04"),
+}
+
+
+# County labels in the FSIS file -> county FIPS, filled by hand 2026-04-01 (was qa-fsis/2026-04-01_fsis_missing_county_labels_manual_template.csv;
+# values unchanged). (state, label as written in the file) -> FIPS. Fills no row in the 2026-12 build: earlier steps already give these plants a code.
+# OPEN: Census names 09170 South Central Connecticut and 09180 Southeastern Connecticut, so the 09180 line looks wrong. The April 2026 file
+# in manual-inputs/ carries the same code, so correcting it changes two 2023 rows of panel_fsis; left as is until the owner decides.
+MANUAL_COUNTY_LABELS = {
+    ("CT", "Capitol Planning Region"): "09110",
+    ("CT", "Greater Bridgeport Planning Region"): "09120",
+    ("CT", "Lower Connecticut River Valley Planning Region"): "09130",
+    ("CT", "Naugatuck Valley Planning Region"): "09140",
+    ("CT", "Northeastern Connecticut Planning Region"): "09150",
+    ("CT", "Northwest Hills Planning Region"): "09160",
+    ("CT", "South Central Connecticut"): "09170",
+    ("CT", "South Central Connecticut Planning Region"): "09180",
+    ("CT", "Western Connecticut Planning Region"): "09190",
 }
 
 
@@ -516,20 +532,8 @@ def step_deterministic(base, fips_key_path, hud_lookup_path):
 # ---------------------------------------------------------------------------------------------------------------------
 # Step 3: manual county-label fill (former script0n)
 # ---------------------------------------------------------------------------------------------------------------------
-def step_manual_county(df, template_path):
-    m = pd.read_csv(template_path, dtype=str)
-
-    if not {"state", "county_label_raw"}.issubset(m.columns):
-        raise KeyError("Manual template must include state and county_label_raw")
-
-    fips_col = None
-    for c in ["fips", "fips_manual"]:
-        if c in m.columns and m[c].astype("string").str.strip().replace({"": pd.NA}).notna().any():
-            fips_col = c
-            break
-    if fips_col is None:
-        raise KeyError("Manual template must include a non-empty fips column (fips or fips_manual)")
-
+def step_manual_county(df, labels=MANUAL_COUNTY_LABELS):
+    """Fill rows that still have no county code from the hand-made list of county labels, when the code's state matches the plant's state."""
     orig_fips = normalize_fips5(df["fips_code"])
     out = df.copy()
     out["fips_code"] = orig_fips
@@ -537,8 +541,7 @@ def step_manual_county(df, template_path):
     out["county_u"] = normalize_text_upper(column_or_na(out, "county"))
     out["state_code"] = out["state_u"].map(STATE_ABBR_TO_FIPS2)
 
-    mm = m[["state", "county_label_raw", fips_col]].copy()
-    mm = mm.rename(columns={fips_col: "manual_fips"})
+    mm = pd.DataFrame([(state, label, fips) for (state, label), fips in labels.items()], columns=["state", "county_label_raw", "manual_fips"])
     mm["state_u"] = normalize_text_upper(mm["state"])
     mm["county_u"] = normalize_text_upper(mm["county_label_raw"])
     mm["manual_fips"] = normalize_fips5(mm["manual_fips"])
@@ -1997,8 +2000,7 @@ def section_size_panel():
         state prefix must match the plant's state; if the plant's ZIP in this extract differs from its ZIP in the earlier run the
         row is skipped (the plant may have moved). Existing codes are never overwritten. Returns (filled table, QA table).
         """
-        prior_dir = os.path.join(db_base, "z-archive", "python-output-old")
-        prior_path = latest_file_by_regex(prior_dir, r"(\d{4}-\d{2}-\d{2})_fsis_establishment_year_fips_size_type_interim_hudbulk_manualzip\.csv$")
+        prior_path = latest_file_by_regex(manual_inputs_dir, r"(\d{4}-\d{2}-\d{2})_fsis_establishment_year_fips_size_type_interim_hudbulk_manualzip\.csv$")
         prior = pd.read_csv(prior_path, dtype=str, low_memory=False)
         prior = prior[prior["fips_code"].notna()]
         n_codes = prior.groupby("est_key")["fips_code"].nunique()
@@ -2297,20 +2299,16 @@ def section_fills(args):
     src_county = newest(diagnostic_dir, COUNTY_SRC)
     src_fips_key = newest(clean_dir, FIPS_KEY)
     src_hud_lookup = newest(qa_dir, HUD_LOOKUP)
-    src_manual_county = newest(qa_dir, MANUAL_COUNTY)
     for label, path in (("interim file with prior-run codes (section size-panel output)", src_interim), ("fips_full key (script0a output)", src_fips_key)):
         if path is None:
             raise FileNotFoundError(f"Required input not found: {label}")
     if src_hud_lookup is None:
         raise FileNotFoundError("HUD ZIP-year lookup not found in qa-fsis folder (run section hud-lookup first).")
-    if args.require_manual_county and src_manual_county is None:
-        raise FileNotFoundError("Manual county-label template not found in qa-fsis folder.")
 
     print("Interim source:", src_interim)
     print("County source (QA only):", src_county)
     print("FIPS key:", src_fips_key)
     print("HUD zip-year lookup:", src_hud_lookup)
-    print("Manual county-label template:", src_manual_county)
 
     qa_files = {}
     out = pd.read_csv(src_interim, dtype=str, low_memory=False)
@@ -2319,9 +2317,9 @@ def section_fills(args):
     out, qa = step_deterministic(out, src_fips_key, src_hud_lookup)
     qa_files.update(qa)
 
-    if not args.skip_manual_county and src_manual_county is not None:
+    if not args.skip_manual_county:
         out = as_read_back(out)
-        out, qa = step_manual_county(out, src_manual_county)
+        out, qa = step_manual_county(out)
         qa_files.update(qa)
     else:
         print("Step 3 skipped (manual county-label fill)")
@@ -2821,7 +2819,6 @@ def main():
     parser = argparse.ArgumentParser(description="FSIS build: extract, size-panel, hud-lookup, fills, directory-years, fsis-panel.")
     parser.add_argument("--only", nargs="+", choices=list(SECTIONS), help="run only these sections, in the order given")
     parser.add_argument("--skip-manual-county", action="store_true", help="fills: skip the manual county-label fill.")
-    parser.add_argument("--require-manual-county", action="store_true", help="fills: fail if the manual county-label template is not found.")
     args = parser.parse_args()
     for name in (args.only or list(SECTIONS)):
         print(f"\n{'=' * 78}\nscript0e-fsis-clean-all: section {name}\n{'=' * 78}", flush=True)

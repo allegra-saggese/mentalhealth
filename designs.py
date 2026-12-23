@@ -22,7 +22,7 @@ import os
 import numpy as np
 import pandas as pd
 
-from functions import latest_file_glob
+from packages import pinned_panel
 from script4_treatment import load_panel, CENSUS_YEARS, OUTCOMES, db_data
 
 BASE_YEAR = 2002
@@ -227,7 +227,7 @@ def fsis_designs(df, check=True):
     10,000 residents and T4 log(1 + count) are kept for the spatial checks. FSIS entry and exit designs are not used (D-84): the E2 / E3
     columns are still filled because the shared design builder (_two_designs) expects them, and no FSIS script reads them.
     The same columns as cafo_designs are overwritten, so stage-4 sections that read them run unchanged."""
-    fp = latest_file_glob(os.path.join(db_data, "merged"), "*_panel_fsis.csv")
+    fp = pinned_panel("panel_fsis")
     f = pd.read_csv(fp, low_memory=False, usecols=["fips", "year", FSIS_COLUMN, FSIS_PRESENCE, FSIS_UNKNOWN])
     f["fips"] = f["fips"].astype(str).str.zfill(5)
     assert not f.duplicated(["fips", "year"]).any(), "duplicate (fips, year) in panel_fsis"

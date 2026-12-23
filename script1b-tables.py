@@ -25,7 +25,7 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
-from packages import os, db_data, codebooks_dir, tables_dir, out_file
+from packages import os, db_data, codebooks_dir, tables_dir, out_file, pinned_panel
 from functions import gini_from_values, latest_file_glob, normalize_panel_key, to_numeric_series
 from script4_treatment import (load_panel, OUTCOMES, TREATMENTS, CONTROL_PRETREAT,
                                CONTROL_COMPREHENSIVE, CONTROL_MEDIATORS, COVARIATE_ORDER,
@@ -311,7 +311,7 @@ def targeted_sumstats(panel_path):
                       .sum(min_count=1))
         write_table(summarize_numeric(state_year, CAFO_SUMSTAT_COLS), "cafo_state_year_sumstats")
 
-    fsis = pd.read_csv(latest_file_glob(MERGED_DIR, "*_panel_fsis.csv"), low_memory=False)
+    fsis = pd.read_csv(pinned_panel("panel_fsis"), low_memory=False)
     fsis = normalize_panel_key(fsis)
     fsis = fsis.loc[:, ~fsis.columns.duplicated()].copy()
     fsis = fsis.sort_values(["fips", "year"]).reset_index(drop=True)
@@ -735,7 +735,7 @@ def register_fsis_sheet(main_columns, source_exact, source_stems):
     """FSIS columns live in a SEPARATE panel (`*_panel_fsis.csv`, 2017+ only) so that merging them does not
     truncate the full 2000-2023 series; they are documented on their own tab because their window differs."""
     try:
-        fsis_path = latest_file_glob(MERGED_DIR, "*_panel_fsis.csv")
+        fsis_path = pinned_panel("panel_fsis")
         fsis = pd.read_csv(fsis_path, low_memory=False)
         rows = []
         for c in fsis.columns:
@@ -902,7 +902,7 @@ def main():
                         help="run only these sections (default: all)")
     args = parser.parse_args()
     os.makedirs(OUT_TABLES, exist_ok=True)
-    panel_path = latest_file_glob(MERGED_DIR, "*_panel.csv")
+    panel_path = pinned_panel("panel")
     for name in args.only:
         SECTIONS[name](panel_path)
     print(f"\nscript1b-tables COMPLETE  ({', '.join(args.only)})\n  tables -> {OUT_TABLES}")

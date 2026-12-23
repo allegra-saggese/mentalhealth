@@ -1,5 +1,9 @@
-# R packages. Tested with R 4.6.0. Only R/honestdid.R, R/dcdh.R and R/cs_crosscheck.R are called by the pipeline; the others are for the
-# estimator cross-checks and the triangulation plan (code-audit/plans/2026-10-22_PLAN_estimator-triangulation.md).
+# R packages, for reading. The pinned list (124 packages with every dependency) is renv.lock:
+#   install.packages("renv"); renv::restore(lockfile = "renv.lock")
+# renv.lock was written 2026-12-23 from the packages installed on the development machine (R 4.6.0); a restore on a clean machine has not been tested.
+# polars is pinned to a GitHub commit because the version used is not on CRAN; restoring it compiles Rust code (needs cargo).
+# Called by the pipeline: R/honestdid.R (HonestDiD) and R/dcdh.R (DIDmultiplegtDYN, polars). R/cs_crosscheck.R (did) is a one-off check.
+# Not in renv.lock: NNRCM (R/nnrcm_*.R, script4h-gp.py), built by hand from github.com/igrenier/NNRCM; optional.
 # install.packages("HonestDiD")          # 0.2.8, Rambachan & Roth sensitivity analysis (script4w)
 # install.packages("did")                # 2.5.1, Callaway & Sant'Anna (cross-check of the Callaway-Sant'Anna section of estimators.py)
 # install.packages("DIDmultiplegtDYN")   # 2.4.0, de Chaisemartin & D'Haultfoeuille DID_l

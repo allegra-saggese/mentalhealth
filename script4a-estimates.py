@@ -35,7 +35,7 @@ import matplotlib.pyplot as plt
 from estimators import run_cs, clean
 from designs import species_treatments, FSIS_WINDOW
 from script4_treatment import load_panel, OUTCOMES, COVARIATE_ORDER, figs_dir, tables_dir, date
-from packages import out_file, out_glob
+from packages import out_file, out_glob, pinned_panel, PanelVersionError
 from functions import load_script_module
 from designs import load_designs, cafo_designs, usable_sample
 
@@ -235,7 +235,6 @@ def section_designs():
         SPEC_EXTRA_REGRESSORS, COVARIATE_ORDER, REPORT_TREATMENTS,
         db_data, figs_dir, tables_dir, os, date,
     )
-    from functions import latest_file_glob
     from estimators import lpdid, conley_se, load_centroids, att_gt_table, base_period_covariates, bootstrap_resampler, clean as _clean, INCLUDE_LPDID
 
     OUT_FIGS, OUT_TABLES = figs_dir, tables_dir    # output-name tag "4a-designs" (packages.py); was folder script4a
@@ -452,7 +451,7 @@ def section_designs():
 
     fsis_rows = []
     try:
-        _fp = latest_file_glob(os.path.join(db_data, "merged"), "*_panel_fsis.csv")
+        _fp = pinned_panel("panel_fsis")
         _f = pd.read_csv(_fp, low_memory=False)[["fips", "year", "n_sites_fsis"]]
         _f["fips"] = _f["fips"].astype(str).str.zfill(5)
         dff = df.merge(_f, on=["fips", "year"], how="left")
@@ -501,6 +500,8 @@ def section_designs():
                     VIF_AUDIT.append({"model": "A4", "treatment_id": tid, "outcome": okey,
                                       "control_set": "step8", "within": True, **vif})
         print(f"  FSIS merged from {os.path.basename(_fp)}")
+    except PanelVersionError:                # the wrong FSIS panel stops the run; a missing one only skips A4
+        raise
     except Exception as e:
         print(f"  FSIS panel unavailable ({type(e).__name__}: {e}) -- A4 skipped")
 

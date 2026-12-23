@@ -54,8 +54,14 @@ outf = os.path.join(db_data, "clean")
 # =============================================================================
 
 NASS_API_KEY = os.environ.get("USDA_NASS_API_KEY")   # environment only; never write the key in code
-if not NASS_API_KEY:
-    raise RuntimeError("Missing USDA_NASS_API_KEY env var. Set it before running this script.")
+
+
+def _require_api_key(year):
+    """Stop before a download when no key is set. Years already saved in Data/raw/usda/ are read from there and need no key."""
+    if not NASS_API_KEY:
+        raise RuntimeError(f"{year} is not saved in Data/raw/usda/ and USDA_NASS_API_KEY is not set. Set the key "
+                           "(free from USDA NASS Quick Stats) or add the saved file, then rerun.")
+
 
 NASS_BASE = "https://quickstats.nass.usda.gov/api/"
 
@@ -141,6 +147,7 @@ def _find_cached_raw(year, raw_dir):
 def _pull_raw_year(year, raw_dir):
     """Pull inventory-bin + total-ops rows from NASS API for one census year.
     Saves to raw_dir immediately before returning — never re-pulls if cache exists."""
+    _require_api_key(year)
     from datetime import date as _date
     today_str  = _date.today().strftime("%Y-%m-%d")
     rate_sleep = 0.4
@@ -254,6 +261,7 @@ def _find_cached_heads(year, raw_dir):
 
 def _pull_heads_year(year, raw_dir):
     """Pull unit=HEAD, domain=TOTAL rows from NASS API for one census year and cache."""
+    _require_api_key(year)
     from datetime import date as _date
     today_str  = _date.today().strftime("%Y-%m-%d")
     rate_sleep = 0.4

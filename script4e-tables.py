@@ -32,7 +32,7 @@ import numpy as np
 import pandas as pd
 
 from script4_treatment import db_data, os, date, LATEX_OUT, REPORT_TREATMENTS, REPORT_CS_ARM
-from packages import tables_dir, figs_dir, maps_dir, out_glob, keep_previous
+from packages import tables_dir, figs_dir, maps_dir, out_glob, keep_previous, pinned_panel
 from estimators import INCLUDE_LPDID                      # False: no LP-DiD tables or columns (D-57)
 from packages import out_file
 import re
@@ -56,7 +56,7 @@ def latest(tag, pat):
 
 def panel_date():
     """Date in the file name of the newest analysis panel (the panel every result file here was run on)."""
-    return os.path.basename(sorted(glob.glob(os.path.join(db_data, "merged", "*_panel.csv")))[-1])[:10]
+    return os.path.basename(pinned_panel("panel"))[:10]
 
 
 # =============================================================== section tables (was script4n)

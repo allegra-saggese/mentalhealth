@@ -9,6 +9,7 @@ import sys
 import os
 import re
 import glob
+import hashlib
 import pandas as pd
 import numpy as np
 
@@ -16,10 +17,10 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 
 from collections import Counter
-from functools import reduce
+from functools import lru_cache, reduce
 
-# All other paths derive from db_base — update this one variable per machine.
-db_base        = os.path.expanduser("~/Dropbox/Mental")
+# All other paths derive from db_base. On another machine set the environment variable MENTALHEALTH_ROOT to the folder that holds Data/.
+db_base        = os.path.abspath(os.path.expanduser(os.environ.get("MENTALHEALTH_ROOT") or "~/Dropbox/Mental"))
 db_data        = os.path.join(db_base, "Data")
 db_me          = os.path.join(db_base, "allegra-dropbox-copy")
 interim        = os.path.join(db_me, "interim-data")
@@ -43,6 +44,39 @@ figs_dir       = os.path.join(output_dir, "figures")
 maps_dir       = os.path.join(output_dir, "maps")
 latex_dir      = os.path.join(output_dir, "latex")
 codebooks_dir  = os.path.join(output_dir, "codebooks")
+
+# ---------------------------------------------------------------------------
+# The panel version every result is estimated on. After an approved rebuild (script0f), change these lines and nothing else.
+# The date is the build's file name; a rebuild on another day is accepted when its contents (checksum) are the same.
+# ---------------------------------------------------------------------------
+merged_dir     = os.path.join(db_data, "merged")
+PANEL_VERSION  = "2026-12-04"
+PANEL_SHA256   = {"panel":      "1e32590e87cb4115f7b5d4dcee4151a73ab0a79f8abdd9ce01d6fd600f5160db",    # 65,828 rows x 155 columns
+                  "panel_fsis": "7941f5344b23937b7988ef70e2834fbb1c2f72ee39595a68e30bbe98a7ce7360"}    # 46,129 rows x 215 columns
+
+
+class PanelVersionError(RuntimeError):
+    """The newest panel file is not the version named above."""
+
+
+@lru_cache(maxsize=None)
+def pinned_panel(kind="panel"):
+    """Path of the newest Data/merged/<date>_<kind>.csv by the date in its name, after checking that it is the panel version above.
+    kind: "panel" or "panel_fsis". Stops when the contents differ; MENTALHEALTH_ANY_PANEL=1 turns the stop into a warning (to try a new build)."""
+    hits = sorted(glob.glob(os.path.join(merged_dir, f"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_{kind}.csv")))
+    if not hits:
+        raise FileNotFoundError(f"no <date>_{kind}.csv in {merged_dir}; build it with: python3 run_all.py --stage data")
+    path = hits[-1]
+    with open(path, "rb") as handle:
+        found = hashlib.file_digest(handle, "sha256").hexdigest()
+    if found != PANEL_SHA256[kind]:
+        message = (f"{path} is not the panel version the results use ({PANEL_VERSION}; checksum {found[:12]}, expected {PANEL_SHA256[kind][:12]}). "
+                   "To use this build, update PANEL_VERSION and PANEL_SHA256 in packages.py; to try it once, set MENTALHEALTH_ANY_PANEL=1.")
+        if os.environ.get("MENTALHEALTH_ANY_PANEL") != "1":
+            raise PanelVersionError(message)
+        print("WARNING:", message)
+    return path
+
 
 _DATED = re.compile(r"^(\d{4}-\d{2}-\d{2})_(.+)$")
 

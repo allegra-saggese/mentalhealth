@@ -27,7 +27,7 @@ from plotly.subplots import make_subplots
 import figstyle
 from designs import FSIS_COLUMN, FSIS_UNKNOWN, FSIS_WINDOW, load_designs, species_treatments, usable_sample
 from functions import latest_file_glob, load_county_geojson, log_per10k, normalize_panel_key, to_numeric_series
-from packages import db_data, keep_previous, maps_dir
+from packages import db_data, keep_previous, maps_dir, pinned_panel
 from script4_treatment import CENSUS_YEARS, COVARIATE_ORDER, OUTCOMES
 
 SCRIPT = "script1d-maps.py"
@@ -96,7 +96,7 @@ def load_fsis():
     blanks become 0 so that absence is drawn as zero, not as missing. This is a labelled assumption,
     not a D-number rule.
     """
-    f = normalize_panel_key(pd.read_csv(latest_file_glob(MERGED_DIR, "*_panel_fsis.csv"), low_memory=False))
+    f = normalize_panel_key(pd.read_csv(pinned_panel("panel_fsis"), low_memory=False))
     f = f.loc[:, ~f.columns.duplicated()].drop_duplicates(["fips", "year"]).copy()
     f["fips"] = f["fips"].astype("Int64").astype("string").str.zfill(5)
     cols = [c for c in f.columns if c.endswith("_fsis")]
@@ -149,12 +149,12 @@ class Data:
         self.df.attrs = {}  # load_panel stores a DataFrame in attrs, which breaks pd.concat's attrs comparison
         for design in self.designs.values():
             design["data"].attrs = {}
-        self.panel_path = latest_file_glob(MERGED_DIR, "*_panel.csv")
+        self.panel_path = pinned_panel("panel")
         assert not self.df.duplicated(["fips", "year"]).any(), "panel has duplicate county-years"
         self.df = apply_zero_rule(self.df)
         self.df["fips_str"] = self.df["fips"]
         self.fsis = load_fsis()
-        self.fsis_path = latest_file_glob(MERGED_DIR, "*_panel_fsis.csv")
+        self.fsis_path = pinned_panel("panel_fsis")
         self.key_path = latest_file_glob(CLEAN_DIR, "*rural-key.csv")
         self.key = pd.read_csv(self.key_path, dtype={"fips_generated": str}, low_memory=False)
         self.key["fips"] = self.key["fips_generated"].str.zfill(5)

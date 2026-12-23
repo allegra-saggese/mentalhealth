@@ -18,11 +18,12 @@
 
 suppressMessages(library(HonestDiD))
 
-home <- Sys.getenv("HOME")
+# Data location as in packages.py: MENTALHEALTH_ROOT if set, otherwise ~/Dropbox/Mental
+root <- Sys.getenv("MENTALHEALTH_ROOT", unset = file.path(Sys.getenv("HOME"), "Dropbox/Mental"))
 # Output layout (packages.py): flat tables/ folder, script/section in the file name.
 #   inputs  tables/4b-honestdid-inputs_{manifest, <stem>__beta, <stem>__sigma}.csv
 #   outputs tables/<date>_4b-honestdid_honestdid_{results, breakdown}.csv   (tag 4b-honestdid + descriptor honestdid_*, as script4e and script4i read them)
-tab  <- file.path(home, "Dropbox/Mental/Data/output/tables")
+tab  <- file.path(root, "Data/output/tables")
 inp  <- function(name) file.path(tab, paste0("4b-honestdid-inputs_", name))
 man  <- read.csv(inp("manifest.csv"), stringsAsFactors = FALSE)
 today <- format(Sys.Date(), "%Y-%m-%d")

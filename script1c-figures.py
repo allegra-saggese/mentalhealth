@@ -53,7 +53,7 @@ from scipy import stats
 import figstyle
 from designs import CONTROL_TYPE, CONTROL_TYPE_COLOUR, FILL_THRESHOLD_PCT, FSIS_COLUMN, FSIS_UNKNOWN, FSIS_WINDOW, OUTCOME_WINDOWS
 from functions import gini_from_values, latest_file_glob, log_per10k, normalize_panel_key, to_numeric_series
-from packages import db_data, figs_dir, keep_previous, tables_dir, tagged
+from packages import db_data, figs_dir, keep_previous, pinned_panel, tables_dir, tagged
 from script4_treatment import COVARIATE_ORDER
 
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -129,8 +129,8 @@ STATE_ABBR = {
 # =============================================================================
 # Shared set-up: data loaders (read once), table and figure writers
 # =============================================================================
-def _read_panel(pattern):
-    path = latest_file_glob(os.path.join(db_data, "merged"), pattern)
+def _read_panel(kind):
+    path = pinned_panel(kind)
     df = normalize_panel_key(pd.read_csv(path, low_memory=False))
     df = df.loc[:, ~df.columns.duplicated()].copy()
     df = df.drop_duplicates(subset=["fips", "year"], keep="first").reset_index(drop=True)
@@ -148,7 +148,7 @@ def _read_panel(pattern):
 @functools.cache
 def panel():
     """The analysis panel (rural counties, 2000-2023)."""
-    return _read_panel("*_panel.csv")
+    return _read_panel("panel")
 
 
 @functools.cache
@@ -156,7 +156,7 @@ def panel_fsis():
     """The panel that carries the FSIS columns (they are not in the main panel; python-code-conventions section 4). A county-year with
     every *_fsis column blank has no listed FSIS site and is set to 0 (as in designs.fsis_designs and script1d); the slaughter count is
     primary slaughter + unknown activity (D-84). Size and subtype counts stay blank where a county has sites but FSIS gave no code."""
-    df = _read_panel("*_panel_fsis.csv")
+    df = _read_panel("panel_fsis")
     cols = [c for c in df.columns if c.endswith("_fsis")]
     absent = df[cols].isna().all(axis=1)
     df.loc[absent, cols] = 0
