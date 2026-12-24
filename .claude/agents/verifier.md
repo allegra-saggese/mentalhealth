@@ -22,8 +22,8 @@ grep -nE '(api_key|API_KEY|token)\s*=\s*["'"'"'][A-Za-z0-9]{16,}' FILE.py   # ke
 export PYTHONHASHSEED=0
 python3 FILE.py 2>&1 | tail -30
 ```
-- Do **not** launch long runs (`script4u` about 30 minutes, `script4x` about 25 minutes, `script4a` about 7 minutes) unless the caller said to; instead check that the last outputs exist and report their dates.
-- Check the expected output files exist, are dated, non-empty; read printed counts and self-check lines (`script4u` and `script4x` must print zero difference against `script4a` for first expansion / large dairy).
+- Do **not** launch long runs (`script4a-robustness.py --only cohorts` about 30 minutes, `--only species` about 25, `script4a-core.py` about 7) unless the caller said to; instead check that the last outputs exist and report their dates.
+- Check the expected output files exist, are dated, non-empty; read printed counts and self-check lines (the `cohorts` and `species` sections must print zero difference against `script4a-core.py` for first expansion / large dairy).
 - Refactors: `python3 tests/compare_outputs.py <baseline_root> <live_root>` must exit 0.
 
 ### Figures and tables
@@ -32,7 +32,7 @@ python3 FILE.py 2>&1 | tail -30
 - Table `.tex` fragments: `booktabs` rules present, no vertical bars, note present; compile with `pdflatex` only if available and say so.
 
 ### Shared modules
-For a change to `script4_treatment.py`, `estimators.py`, `designs.py`, `functions.py` or `packages.py`: list every importing script (`grep -l`), `py_compile` each, and report the list. Importers not re-run are named as unverified.
+For a change to a module in `lib/`: list every importing script (`grep -l`), `py_compile` each, and report the list. Importers not re-run are named as unverified.
 
 ### Environment
 If `requirements.txt` or `environment.yml` changed, confirm `PYTHONHASHSEED` is still set in `environment.yml`.

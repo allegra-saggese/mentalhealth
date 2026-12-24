@@ -35,7 +35,7 @@ allowed-tools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent", "Monit
 If an input cannot be read, or a decision is open, stop and ask.
 
 ## Phase 1: Setup
-Header, imports, directories from `packages.py`, `rng` if stochastic, load via `latest_file_glob()` and `normalize_panel_key()`, print counts.
+Header, imports, directories from `packages.py`, `rng` if stochastic, load the panel via `load_panel()` (or `pinned_panel()` and `normalize_panel_key()`), print counts.
 
 ## Phase 2: Exploration
 Summary statistics and missingness, distributions of key variables, pre-treatment means by treatment group, outcome trends over time, balance. Save diagnostic figures to the script's `figs_dir` subfolder.
@@ -65,4 +65,4 @@ Tables: results CSV then LaTeX via the shared writer (booktabs, clustered-SE not
 - No hardcoded values: sample restrictions and windows are named constants in the shared module.
 
 ## Long-running fits
-For fits over a couple of minutes (`script4a-estimates.py --only cohorts` about 30 minutes, `--only species` about 25), launch with Bash `run_in_background: true`, log to a file under `Data/output/`, and use the Monitor tool on `tail -f` of that log filtered for milestones and `Error|Traceback`. Do not poll with sleep loops.
+For fits over a couple of minutes (`script4a-robustness.py --only cohorts` about 30 minutes, `--only species` about 25), launch with Bash `run_in_background: true`, log to a file under `Data/output/`, and use the Monitor tool on `tail -f` of that log filtered for milestones and `Error|Traceback`. Do not poll with sleep loops.

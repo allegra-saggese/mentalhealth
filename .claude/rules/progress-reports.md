@@ -51,7 +51,7 @@ A useful report is short and answers four questions:
 Longer-lived records go beside it: `quality_reports/plans/` for approach before work,
 `quality_reports/specs/` for requirements, `quality_reports/qualification/LEDGER.md` for what
 has been proven to detect anything, `quality_reports/merges/` for release-time reports.
-In this repo all of `quality_reports/` is git-ignored (public repo); decisions that a coauthor or referee needs go in `code-audit/plans/`.
+In this repo all of `quality_reports/` is git-ignored (public repo); decisions that a coauthor or referee needs go in `docs/plans/`.
 
 > **Write it before you need it.** A report written while the reasoning is live takes five
 > minutes. Reconstructed from a diff a month later, it takes an hour and is wrong.
@@ -91,5 +91,5 @@ no summary to write, no memory to trust.
 
 - [`issue-ledger.md`](issue-ledger.md) — the evidence standard for an issue
 - [`session-logging.md`](session-logging.md) — the three logging triggers
-- Naming: the record lives in reports and `code-audit/`, so file names do not have to carry it (no `_v2`, `_final`)
+- Naming: the record lives in reports and `docs/`, so file names do not have to carry it (no `_v2`, `_final`)
 - [`../references/verification-ladder.md`](../references/verification-ladder.md) — rung 5, the ledger

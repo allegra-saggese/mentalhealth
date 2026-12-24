@@ -9,5 +9,5 @@ How results are shown, in conversation and in files. This is the standing contra
 5. **Report against the headline.** Failed pre-trends, nulls, window sensitivity, and results that weaken the claim appear with equal prominence.
 6. **Claims match evidence.** Do not upgrade "associated with" to "causes", or a pointwise result to a uniform one. Causal language requires the identification argument and the pre-trend/robustness evidence to be cited next to it.
 7. **No fabricated citations.** Every reference is searched and checked against a source; unverifiable ones are labelled as such, never silently kept. Use `/verify-claims` before a draft leaves the repo.
-8. **Cite outputs by file and run state.** Before quoting a number, confirm which script produced it and that it ran on the current panel (`code-audit/plans/*MODEL-RUN-STATE.md`).
+8. **Cite outputs by file and run state.** Before quoting a number, confirm which script produced it and that it ran on the current panel (`docs/plans/*MODEL-RUN-STATE.md`).
 9. **Multiple outcomes and specifications:** state the family and the correction used (see `inference-robustness.md`); show unadjusted and adjusted values.

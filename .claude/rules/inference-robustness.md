@@ -1,7 +1,8 @@
 ---
 paths:
-  - "script*.py"
+  - "**/script*.py"
   - "*.py"
+  - "lib/*.py"
 ---
 
 # Inference & Robustness (multiple testing + researcher degrees of freedom)

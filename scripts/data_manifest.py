@@ -5,7 +5,7 @@ data_manifest.py -- the list of input files the pipeline starts from: size, chec
 
 Covers every file in Data/raw/ and Data/manual-inputs/, plus the county outlines in Data/clean/geo/ (downloaded once, not built by any script).
 Reads:   those folders (paths from packages.py)
-Writes:  code-audit/DATA_MANIFEST.tsv (committed; it holds file names and checksums, no data values)
+Writes:  docs/DATA_MANIFEST.tsv (committed; it holds file names and checksums, no data values)
 Run:     python3 scripts/data_manifest.py --write     rebuild the list (reads every file: about 19 GB; Dropbox downloads online-only ones)
          python3 scripts/data_manifest.py --check     compare the files on this machine with the list; exit 1 if one is missing or different
          python3 scripts/data_manifest.py --check --sizes-only     the same without reading the contents
@@ -20,10 +20,10 @@ from datetime import date
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "lib"))
 from packages import db_data
 
-MANIFEST = REPO / "code-audit" / "DATA_MANIFEST.tsv"
+MANIFEST = REPO / "docs" / "DATA_MANIFEST.tsv"
 COLUMNS = ["path", "bytes", "sha256", "file_date", "source", "access", "folder_read_by"]
 SKIP = {".DS_Store", "Icon\r"}
 

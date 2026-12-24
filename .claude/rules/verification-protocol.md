@@ -1,6 +1,6 @@
 ---
 paths:
-  - "script*.py"
+  - "**/script*.py"
   - "tests/**"
   - "Data/output/**"
 ---
@@ -15,7 +15,7 @@ paths:
 2. Run with `PYTHONHASHSEED=0` from a clean shell; read the printed counts, not just the exit code.
 3. Confirm the expected output files exist, are dated today, and are non-empty (row counts, column counts).
 4. Spot-check magnitudes against a known number (an earlier output, a published figure, a NASS total).
-5. For estimation scripts: confirm the self-checks print zero difference (`script4u`, `script4x` reproduce `script4a` exactly for the first-expansion/dairy-large case).
+5. For estimation scripts: confirm the self-checks print zero difference (`script4a-robustness.py --only cohorts` and `species` reproduce `script4a-core.py` exactly for the first-expansion/dairy-large case).
 6. State which panel file and run date the output used.
 
 ## For a figure or table

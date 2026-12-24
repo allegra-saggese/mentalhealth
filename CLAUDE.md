@@ -19,7 +19,7 @@ County-year panel (rural US counties, about 2000-2023; analysis window 2010-2015
 
 ## Working Agreement
 
-- **Plan first.** Any task that touches more than 3 files, a shared module, estimation, or a deliverable's substance gets a plan saved to `quality_reports/plans/` (local and git-ignored; survives compaction). Decisions that shape a specification are recorded in the decision register in `code-audit/plans/` (committed). Small, well-specified edits go straight through.
+- **Plan first.** Any task that touches more than 3 files, a shared module, estimation, or a deliverable's substance gets a plan saved to `quality_reports/plans/` (local and git-ignored; survives compaction). Decisions that shape a specification are recorded in the decision register in `docs/plans/` (committed). Small, well-specified edits go straight through.
 - **After approval: contractor mode.** Execute, verify by running, report. Come back only for: a design fork, any choice touching an estimand, sample, control set, inference or interpretive language, a change to a shared module, anything destructive, anything outward-facing (push, PR, email).
 - **Onboarding mode (first sessions, until the user says to stop).** Also check in at plan approval, after each stage runs, and before any re-estimation, with a short "what the workflow just did and why" note.
 - **Learn from corrections.** Every correction becomes a `[LEARN:category] wrong -> right` line in [MEMORY.md](MEMORY.md) in the same turn. Machine-local detail goes to native auto memory, never into this public repo.
@@ -35,10 +35,10 @@ County-year panel (rural US counties, about 2000-2023; analysis window 2010-2015
 
 ## Core Principles
 
-- **Single source of truth.** Treatments, sample, outcomes and controls are defined once, in `script4_treatment.py`; estimator math in `METHODS.md`; shared code in `estimators.py`, `designs.py`, `functions.py`, `packages.py`; figure style in `figstyle.py`. Exhibit scripts read result files; they do not re-estimate.
+- **Single source of truth.** Treatments, sample, outcomes and controls are defined once, in `lib/script4_treatment.py`; estimator math in `METHODS.md`; shared code in `lib/` (the regressions run by both core and robustness: `main_regressions.py`); figure style in `lib/figstyle.py`. Exhibit scripts read result files; they do not re-estimate.
 - **Pre-commit before looking.** Specification choices are written down (decision register, D-numbered) before results are read. A choice made after seeing results is labelled as such.
 - **Quality gates.** Nothing is committed below 80/100, nothing is cited below 90. See [`quality-gates.md`](.claude/rules/quality-gates.md).
-- **Two documentation tracks.** Internal: data provenance, cleaning decisions, methodological choices (`code-audit/`). External: clean, commented, reviewer-ready scripts that pass replication checks.
+- **Two documentation tracks.** Internal: data provenance, cleaning decisions, methodological choices (`docs/`). External: clean, commented, reviewer-ready scripts that pass replication checks.
 
 **Verification and writing discipline** (copied from the upstream workflow, retargeted to Python): [`verification-ladder.md`](.claude/references/verification-ladder.md), [`research-agent-laws.md`](.claude/references/research-agent-laws.md), [`orchestrator-protocol.md`](.claude/rules/orchestrator-protocol.md), [`writing-with-ai.md`](.claude/rules/writing-with-ai.md).
 
@@ -51,20 +51,25 @@ mentalhealth/                      # code only; data lives on Dropbox (db_base i
 ├── CLAUDE.md, MEMORY.md           # this file; lessons learned (committed)
 ├── .claude/                       # rules, skills, agents, hooks, settings
 ├── .githooks/                     # pre-commit gate (install: ./scripts/install-hooks.sh)
-├── script0a ... script0f-*.py     # Stage 0: data in (ingestion, cleaning, the panel build in script0f)
-├── script1a ... script1d-*.py     # Stage 1: QA, tables, figures, maps (descriptive, pre-analysis; none writes the panel)
-├── script4_treatment.py, script4*-*.py   # Stage 4: design-based estimates and exhibits
-├── packages.py, functions.py, designs.py, estimators.py
+├── run_all.py                     # runs everything in order; one stage per numbered folder
+├── 0_data/                        # script0a ... script0f: ingestion, cleaning, the panel build (script0f)
+├── 1_descriptives/                # script1a ... script1d: QA, tables, figures, maps (pre-analysis; none writes the panel)
+├── 2_core/                        # the reported regressions with their tables and figures; needs nothing from the folders below
+├── 3_robustness/                  # every check on the core results
+├── 4_extensions/                  # slaughterhouses (FSIS), including the interaction with large dairies
+├── 5_documents/                   # appendix, slide tables, evidence table (combine the three groups)
+├── lib/                           # shared modules: script4_treatment, packages, functions, designs, estimators, main_regressions, ...
+├── R/                             # R steps (honestdid.R, dcdh.R, Gaussian-process fits)
 ├── METHODS.md, README.md          # estimator definitions; run order and data availability
-├── tests/                         # compare_outputs.py, test_precommit.sh
-├── code-audit/plans/              # decision register, run-state notes, QA notes (internal)
+├── tests/, scripts/               # compare_outputs.py and module tests; commit gate, data manifest
+├── docs/                          # decision register, run-state notes (docs/plans/), DATA_MANIFEST.tsv
 ├── quality_reports/               # plans, specs, session logs (local only, git-ignored)
 ├── templates/                     # decision record, session log, passport, journal profile
-├── first-stage-testing/, z-archive/   # superseded work, kept, never run
+├── archive/                       # superseded work (z-archive/, first-stage-testing/, slides/); kept, never run
 └── qa-scripts/, test-dfs/
 ```
 
-Naming: scripts `script{stage}{letter}-{description}.py`, no gaps in letters; outputs `Data/output/{tables,figures,maps}/YYYY-MM-DD_{tag}_{descriptor}.{ext}` with tag = script + section (`4a-cohorts`, `1c`), built only through `out_file()` / `out_latest()` in `packages.py` (tag table in README); `latex/` keeps fixed `.tex` names.
+Naming: scripts `script{stage}{letter}-{description}.py` in the folder of their stage; outputs `Data/output/{tables,figures,maps}/YYYY-MM-DD_{tag}_{descriptor}.{ext}` with tag = script + section (`4a-cohorts`, `1c`), built only through `out_file()` / `out_latest()` in `packages.py` (tag table in README); `latex/` keeps fixed `.tex` names.
 
 ---
 
@@ -73,8 +78,8 @@ Naming: scripts `script{stage}{letter}-{description}.py`, no gaps in letters; ou
 ```bash
 export PYTHONHASHSEED=0          # required: pyfixest SEs differ ~2e-5 across hash seeds
 # Reported results (run order and timings: README "Running the reported results")
-python3 script4a-estimates.py                # TWFE, event study, Callaway-Sant'Anna (sections: designs, cohorts, species, fsis)
-python3 script4e-tables.py                   # regression tables, appendix, frames (after script4b-diagnostics.py --only balance)
+python3 run_all.py --stage core              # TWFE, event study, Callaway-Sant'Anna, with their tables and figures (needs only the panel)
+python3 run_all.py --list                    # every step and its command; --stage robustness | extensions | documents
 # Prove a refactor changed no result
 python3 tests/compare_outputs.py <baseline_root> <live_root>
 # Install the commit gate (once per clone)
@@ -92,7 +97,7 @@ Credentials come from the environment only: `USDA_NASS_API_KEY`, `HUD_API_TOKEN`
 - **Zero rule (D-34):** missing `cafo_*` counts are 0 from 2002; 2000-01 stay missing.
 - **Paths:** only through `packages.py`. **Seeds:** `PYTHONHASHSEED=0`; `numpy.random.default_rng(seed)` once at the top of stochastic code.
 - **Tolerances:** outputs equal to rtol 1e-6, atol 1e-8; across hash seeds, SEs to 1e-4.
-- **Before citing any output,** check `code-audit/plans/2026-10-17_MODEL-RUN-STATE.md` for which script ran on which panel.
+- **Before citing any output,** check `docs/plans/2026-10-17_MODEL-RUN-STATE.md` for which script ran on which panel.
 - **Figures and tables:** [`figure-and-table-standards.md`](.claude/rules/figure-and-table-standards.md).
 
 ---
@@ -127,7 +132,8 @@ Full definitions are in `.claude/skills/*/SKILL.md`.
 | Item | State |
 |------|-------|
 | Stage 0-1 (ingestion, panel) | Run and verified; current panel `Data/merged/2026-10-25_panel.csv` (D-51 generic CAFO columns, D-53 census-year zeros); T1, T3, T4 and the species size classes changed, so everything that reads them was re-run on 2026-10-25 (see MODEL-RUN-STATE addendum); the D-51 panel is archived in `Data/merged/_archive/2026-10-25_D-51/` |
-| Stage 4 (design-based estimates) | Reported set fixed 2026-10-15; run state in `code-audit/plans/2026-10-17_MODEL-RUN-STATE.md` |
+| Stage 4 (design-based estimates) | Reported set fixed 2026-10-15; run state in `docs/plans/2026-10-17_MODEL-RUN-STATE.md` |
 | Refactor 2026-10-22 | Shared modules and `METHODS.md` added; output-equivalent (71 files identical under `PYTHONHASHSEED=0`) |
+| Folder layout 2026-12-24 | Code split into `0_data` to `5_documents`, `lib/`, `docs/`, `archive/`; reported regressions alone in `2_core/` |
 | Phase 3 (ML selection) | Specified, not built (B-series, `2026-09-27_MODEL-NAMING.md`) |
 | Open blockers | Full-panel TWFE vs 2010-2020 window (A21); pre-trend failures for deaths of despair and violent crime (A22); API key in git history (6bdb09f, c1fa465) must be revoked; no LICENSE (owner decision) |

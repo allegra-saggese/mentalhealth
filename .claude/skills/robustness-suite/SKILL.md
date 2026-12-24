@@ -11,7 +11,7 @@ For one headline estimate at a time. Standards: `.claude/rules/inference-robustn
 
 ## Phase 0: Pre-flight and plan (always; stop here with `--plan-only`)
 
-Echo: the estimate (registry A-id, treatment, outcome, estimator, fixed effects, clustering, window, control set), the panel file and run date, and the open decision/blocker IDs that bear on it (A21 window, A22 pre-trends). Then propose the battery below as a checklist with a cost estimate per item (long runs: `script4u` about 30 minutes, `script4x` about 25). **The user approves the list before anything runs**; any item that changes an estimand, sample or control set is labelled "researcher decision".
+Echo: the estimate (registry A-id, treatment, outcome, estimator, fixed effects, clustering, window, control set), the panel file and run date, and the open decision/blocker IDs that bear on it (A21 window, A22 pre-trends). Then propose the battery below as a checklist with a cost estimate per item (long runs: `script4a-robustness.py --only cohorts` about 30 minutes, `--only species` about 25). **The user approves the list before anything runs**; any item that changes an estimand, sample or control set is labelled "researcher decision".
 
 ## The battery (default menu; the approved plan fixes the actual list)
 
@@ -30,7 +30,7 @@ Echo: the estimate (registry A-id, treatment, outcome, estimator, fixed effects,
 
 ## Phase 1: Run
 
-Reuse existing scripts (`script4a-estimates.py`, `script4b-diagnostics.py`) wherever they already compute the check; write a new stage script only for what is missing, following the stage-letter convention, `PYTHONHASHSEED=0`, shared modules for definitions. Each specification run is appended to the spec ledger (`/spec-register`). Long runs go in the background with a log.
+Reuse existing scripts (everything in `3_robustness/`) wherever they already compute the check; write a new stage script only for what is missing, following the stage-letter convention, `PYTHONHASHSEED=0`, shared modules for definitions. Each specification run is appended to the spec ledger (`/spec-register`). Long runs go in the background with a log.
 
 ## Phase 2: Summarise
 

@@ -68,7 +68,7 @@ Check both parities by reading the finished file against its own frontmatter, an
 A skill is not discoverable until it is listed. Remind the user to:
 
 1. Add it to the **Skills Quick Reference** in `CLAUDE.md` (under the right heading) if it belongs among the most-used skills.
-2. Add the skill to any decision note that describes the workflow (`code-audit/plans/`), if one exists.
+2. Add the skill to any decision note that describes the workflow (`docs/plans/`), if one exists.
 3. Check what the skill costs and whether it fires: `/skill-doctor` shows its context cost and usage.
 
 Print the ready-to-paste `CLAUDE.md` line so the user can drop it in.

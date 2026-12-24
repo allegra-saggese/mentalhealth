@@ -1,6 +1,6 @@
 ---
 paths:
-  - "script*.py"
+  - "**/script*.py"
   - "explorations/**"
   - "qa-scripts/**"
 ---

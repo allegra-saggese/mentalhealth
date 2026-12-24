@@ -1,6 +1,6 @@
 ---
 paths:
-  - "script*.py"
+  - "**/script*.py"
   - "METHODS.md"
   - "README.md"
 ---
@@ -11,23 +11,24 @@ paths:
 
 ```
 raw data (Dropbox, never edited)
-  -> script0* (clean)  -> script0f (panel)  -> script4_treatment.py (treatments, sample, outcomes, controls)
-  -> estimation scripts (script4a, 4r, 4u, 4x, ...)  -> result CSVs in Data/output/
-  -> exhibit scripts (4n, 4p, 4q, 2b, 4v, ...)  -> tables and figures  -> manuscript
+  -> 0_data/script0a-0e (clean)  -> 0_data/script0f (panel)  -> lib/script4_treatment.py (treatments, sample, outcomes, controls)
+  -> estimation scripts (2_core, 3_robustness, 4_extensions)  -> result CSVs in Data/output/
+  -> exhibit scripts (script4e-*, script4f-*, 5_documents)  -> tables and figures  -> manuscript
 ```
 
 ## Where each thing is defined
 
 | Thing | Authoritative file |
 |-------|--------------------|
-| Treatments, sample, outcomes, control set, `REPORT_*` | `script4_treatment.py` |
+| Treatments, sample, outcomes, control set, `REPORT_*` | `lib/script4_treatment.py` |
 | Estimator equations and definitions | `METHODS.md` |
-| Estimator code (TWFE, event study, Callaway-Sant'Anna) | `estimators.py`, `designs.py` |
-| Paths and directories | `packages.py` |
-| FIPS, loaders, per-capita transform | `functions.py` |
-| Why each control/decision is what it is | `code-audit/plans/CONTROL-DECISION-REGISTER.md` |
-| Which script ran on which panel | `code-audit/plans/*MODEL-RUN-STATE.md` |
-| Figure and table style | `figstyle.py` and `figure-and-table-standards.md` |
+| Estimator code (TWFE, event study, Callaway-Sant'Anna) | `lib/estimators.py`, `lib/designs.py` |
+| The regressions run by both core and robustness; joining their result files | `lib/main_regressions.py` |
+| Paths and directories | `lib/packages.py` |
+| FIPS, loaders, per-capita transform | `lib/functions.py` |
+| Why each control/decision is what it is | `docs/plans/CONTROL-DECISION-REGISTER.md` |
+| Which script ran on which panel | `docs/plans/*MODEL-RUN-STATE.md` |
+| Figure and table style | `lib/figstyle.py`, `lib/slide_figures.py`, `lib/latex_tables.py` and `figure-and-table-standards.md` |
 
 ## Rules
 

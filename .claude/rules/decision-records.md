@@ -1,12 +1,12 @@
 ---
 paths:
-  - "code-audit/plans/**"
-  - "script4_treatment.py"
+  - "docs/plans/**"
+  - "lib/script4_treatment.py"
 ---
 
 # Decision Records
 
-Every choice that changes what is estimated or reported gets a numbered decision (D-xx) in `code-audit/plans/CONTROL-DECISION-REGISTER.md` (or a dated note linked from it). The register is what a referee or coauthor reads to see why the specification is what it is.
+Every choice that changes what is estimated or reported gets a numbered decision (D-xx) in `docs/plans/CONTROL-DECISION-REGISTER.md` (or a dated note linked from it). The register is what a referee or coauthor reads to see why the specification is what it is.
 
 ## What needs a decision record
 

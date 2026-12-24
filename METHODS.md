@@ -1,7 +1,7 @@
 # Methods
 
 The estimators, treatment definitions and tests used in the stage-4 scripts, written once. Script headers point here
-instead of repeating it; the original long headers are kept verbatim in `code-audit/script-headers/`. Decisions and their history are in `code-audit/plans/CONTROL-DECISION-REGISTER.md` (D-numbers).
+instead of repeating it; the original long headers are kept verbatim in `docs/script-headers/`. Decisions and their history are in `docs/plans/CONTROL-DECISION-REGISTER.md` (D-numbers).
 
 **Notation.** `i` = county, `t` = year, `Y_it` = an outcome, `X_it` = the control set, `a_i` = county fixed effect,
 `d_t` = year fixed effect, `g_i` = the county's first treated year (always a census wave: 2007, 2012, 2017 or 2022),
@@ -74,7 +74,7 @@ The *unconditional* arm skips the adjustment (kept for robustness).
 
 *Aggregation:* event-time `ATT(e)` = mean of `ATT(g, g+e)` weighted by the number of treated counties; the overall ATT is the same weighting over all
 post-treatment cells (`t ≥ g`). *Inference:* bootstrap resampling whole states with replacement, 300 draws, fixed seed (20260928).
-Implemented in `estimators.py` (Callaway-Sant'Anna section). CS does not remove pre-trends; it changes the comparison group and weighting (it never uses already-treated counties as controls).
+Implemented in `lib/estimators.py` (Callaway-Sant'Anna section). CS does not remove pre-trends; it changes the comparison group and weighting (it never uses already-treated counties as controls).
 
 **Treatment timing.** Treatment can only change at census waves five years apart, so the true change happened somewhere in the five years before the
 observed wave. Event-time paths therefore mix real timing with measurement error.
@@ -95,7 +95,7 @@ observed wave. Event-time paths therefore mix real timing with measurement error
 
 `c` = how much faster or slower treated counties' outcomes were already moving per year.
 
-**Adjustments** (each a second specification beside the baseline, `script4a-estimates.py --only cohorts`):
+**Adjustments** (each a second specification beside the baseline, `script4a-robustness.py --only cohorts`):
 
 | Name | Specification |
 |---|---|
@@ -128,7 +128,7 @@ tested for pre-trends. `script4b-diagnostics.py --only control-set` does not sel
 
 ---
 
-## 5. Species analysis (`script4a-estimates.py --only species`)
+## 5. Species analysis (`script4a-robustness.py --only species`)
 
 For each species and scope (large; all sizes): TWFE for T1, T3, T4 and E2 and CS-adjusted on the E2 cohorts, for all seven outcomes. The forest plots divide
 each coefficient by the outcome's within-county SD, so rows share one scale; treatment units still differ by row.
@@ -137,7 +137,7 @@ each coefficient by the outcome's within-county SD, so rows share one scale; tre
 
 ## 6. Validation built into the scripts
 
-- `script4a-estimates.py --only cohorts` and `script4a-estimates.py --only species` reproduce `script4a-estimates.py --only designs`'s TWFE and CS results exactly for first expansion / dairy-large (differences about 1e-15).
+- `script4a-robustness.py --only cohorts` and `script4a-robustness.py --only species` reproduce `script4a-core.py`'s TWFE and CS results exactly for first expansion / dairy-large (differences about 1e-15).
 - The county-trend routine equals `pyfixest` when trends are switched off (coefficients to 1e-9).
 - `tests/compare_outputs.py` compares two output trees file by file; it is how a refactor is shown to change no result.
 

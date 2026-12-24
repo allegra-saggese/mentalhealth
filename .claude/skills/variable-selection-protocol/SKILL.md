@@ -7,9 +7,9 @@ allowed-tools: ["Read", "Grep", "Glob", "Write", "Bash", "Agent"]
 
 # Variable-Selection Protocol (Phase 3)
 
-Selection is only credible if specified before results are seen. This skill writes the protocol; it does not fit models. Companion rules: `inference-robustness.md` (post-selection inference), `decision-records.md`, `python-code-conventions.md`. Existing material: B-series in `code-audit/plans/2026-09-27_MODEL-NAMING.md`; pilots in `first-stage-testing/` (not used for results); variable roles and pre-trends in `script4j`, `script4k`; the control set decision D-16 / D-31.
+Selection is only credible if specified before results are seen. This skill writes the protocol; it does not fit models. Companion rules: `inference-robustness.md` (post-selection inference), `decision-records.md`, `python-code-conventions.md`. Existing material: B-series in `docs/plans/2026-09-27_MODEL-NAMING.md`; pilots in `archive/first-stage-testing/` (not used for results); variable roles and pre-trends in `script4j`, `script4k`; the control set decision D-16 / D-31.
 
-## Protocol document (saved to `code-audit/plans/YYYY-MM-DD_variable-selection-protocol.md`, committed)
+## Protocol document (saved to `docs/plans/YYYY-MM-DD_variable-selection-protocol.md`, committed)
 
 1. **Question and target.** What selection is for: choosing controls for the reported specification, discovering heterogeneity, or prediction. Selection for a causal coefficient uses the double-selection / double machine learning route below; prediction uses a held-out score.
 2. **Candidate set.** Variable list from the variable register with causal role (pre-treatment confounder, mediator, collider, outcome-adjacent) from `script4j`. Post-treatment variables and colliders are excluded by rule, not by the algorithm. Coverage requirement for inclusion (share non-missing in the window).

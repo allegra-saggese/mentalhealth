@@ -14,7 +14,7 @@
 #     * the BREAKDOWN value: the smallest Mbar (or M) at which the confidence set includes zero.
 # DESCRIPTIVE: no verdicts are assigned here.
 #
-# Usage: Rscript R/honestdid.R      (after: python3 script4b-diagnostics.py --only honestdid)
+# Usage: Rscript R/honestdid.R      (after: python3 3_robustness/script4b-diagnostics.py --only honestdid)
 
 suppressMessages(library(HonestDiD))
 
@@ -22,7 +22,7 @@ suppressMessages(library(HonestDiD))
 root <- Sys.getenv("MENTALHEALTH_ROOT", unset = file.path(Sys.getenv("HOME"), "Dropbox/Mental"))
 # Output layout (packages.py): flat tables/ folder, script/section in the file name.
 #   inputs  tables/4b-honestdid-inputs_{manifest, <stem>__beta, <stem>__sigma}.csv
-#   outputs tables/<date>_4b-honestdid_honestdid_{results, breakdown}.csv   (tag 4b-honestdid + descriptor honestdid_*, as script4e and script4i read them)
+#   outputs tables/<date>_4b-honestdid_honestdid_{results, breakdown}.csv   (tag 4b-honestdid + descriptor honestdid_*, as 5_documents/script4e-documents.py reads them)
 tab  <- file.path(root, "Data/output/tables")
 inp  <- function(name) file.path(tab, paste0("4b-honestdid-inputs_", name))
 man  <- read.csv(inp("manifest.csv"), stringsAsFactors = FALSE)

@@ -10,11 +10,11 @@ A paper is not an island. Its claims depend on the code that produced them; revi
 ## The dependency graph
 
 ```
-manuscript.tex    --cites-->  Table 2 (booktabs fragment from script4n)
+manuscript.tex    --cites-->  Table 2 (booktabs fragment from script4e-core-tables)
 Table 2           --from-->   Data/output/tables/<date>_twfe_results.csv
-results CSV       --by-->     script4a-estimates.py
-script4a          --uses-->   script4_treatment.py (definitions) + <date>_panel.csv
-panel             --by-->     script0f-generate-panel.py  <--  script0a..0e  <--  Data/raw/
+results CSV       --by-->     2_core/script4a-core.py
+script4a-core     --uses-->   lib/script4_treatment.py (definitions) + <date>_panel.csv
+panel             --by-->     0_data/script0f-generate-panel.py  <--  script0a..0e  <--  Data/raw/
 ```
 
 A bug in `script0f` or in a definition in `script4_treatment.py` invalidates every table downstream. A manuscript review that never opens the code misses this class of error.

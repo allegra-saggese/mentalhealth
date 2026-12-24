@@ -9,7 +9,7 @@ allowed-tools: ["Read", "Grep", "Glob", "Write", "Bash"]
 
 The record a referee's "what else did you try?" deserves. It keeps the search visible; it never advises which specification to run.
 
-**Files (local, git-ignored):** `quality_reports/spec-ledger.md`. **Committed sources it is reconciled against:** `code-audit/plans/2026-09-17_analysis-registry.md` (A-ids), `CONTROL-DECISION-REGISTER.md` (D-ids), `script4_treatment.py` (`REPORT_*`).
+**Files (local, git-ignored):** `quality_reports/spec-ledger.md`. **Committed sources it is reconciled against:** `docs/plans/2026-09-17_analysis-registry.md` (A-ids), `CONTROL-DECISION-REGISTER.md` (D-ids), `script4_treatment.py` (`REPORT_*`).
 
 ## `add` — append a row
 

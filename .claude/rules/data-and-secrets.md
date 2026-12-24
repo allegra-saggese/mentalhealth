@@ -1,16 +1,15 @@
 ---
 paths:
-  - "script0*.py"
-  - "fsis-scripts/**"
+  - "0_data/**"
   - "qa-scripts/**"
-  - "packages.py"
-  - "functions.py"
+  - "lib/packages.py"
+  - "lib/functions.py"
   - "**/raw/**"
 ---
 
 # Data and Secrets (public repository)
 
-The repository `allegra-saggese/mentalhealth` is **public**. The data are public federal sources plus one FOIA file; the working copy lives on Dropbox (`db_base` in `packages.py`).
+The repository `allegra-saggese/mentalhealth` is **public**. The data are public federal sources plus one FOIA file; the working copy lives on Dropbox (`db_base` in `lib/packages.py`).
 
 ## Hard rules
 
@@ -19,7 +18,7 @@ The repository `allegra-saggese/mentalhealth` is **public**. The data are public
 3. **Credentials come from the environment only** (`USDA_NASS_API_KEY`, `HUD_API_TOKEN`). Never in code, notebooks, logs, commit messages or plans. The pre-commit hook scans staged changes.
 4. **Known hazard:** an API key was committed earlier (git history, commits 6bdb09f and c1fa465). It must be revoked by its owner; removing it from history is a separate, user-approved operation. Until revoked, treat it as public.
 5. **Nothing personal in committed files:** no machine paths, usernames, emails or session transcripts. Machine-local facts go in native auto memory (`~/.claude/projects/.../memory/`), not in `MEMORY.md`.
-6. **Plans, specs and session logs stay local** (`quality_reports/` is git-ignored). Decisions belong in `code-audit/plans/` and are public.
+6. **Plans, specs and session logs stay local** (`quality_reports/` is git-ignored). Decisions belong in `docs/plans/` and are public.
 
 ## Working with the data
 

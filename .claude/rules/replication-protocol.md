@@ -1,6 +1,6 @@
 ---
 paths:
-  - "script*.py"
+  - "**/script*.py"
   - "tests/**/*.py"
   - "quality_reports/passports/**"
 ---
@@ -34,7 +34,7 @@ The mismatch does not presume the code is right. The on-disk output is a challen
 
 ## Before citing any output
 
-1. Read `code-audit/plans/*MODEL-RUN-STATE.md`: which script ran on which panel, when.
+1. Read `docs/plans/*MODEL-RUN-STATE.md`: which script ran on which panel, when.
 2. Confirm the output post-dates the current panel (the panel was rebuilt 2026-09-23; older outputs are not citable).
 3. Run `PYTHONHASHSEED=0`; note the package versions from `requirements.txt`.
 

@@ -39,9 +39,6 @@ vignettes/*.pdf
 # R Environment Variables
 .Renviron
 
-# pkgdown site
-docs/
-
 # file types 
 *.csv
 *.xlsx
@@ -96,3 +93,4 @@ slides/*.bcf
 slides/*.run.xml
 slides/*.vrb
 slides/*.pdf
+archive/slides/*.pdf

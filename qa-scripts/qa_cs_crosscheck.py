@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "lib"))
 from estimators import att_gt_table, base_period_covariates  # noqa: E402
 from script4_treatment import load_panel, OUTCOMES, COVARIATE_ORDER, tables_dir, date  # noqa: E402
 

@@ -1,8 +1,10 @@
 ---
 paths:
-  - "script2*.py"
-  - "script4*.py"
-  - "figstyle.py"
+  - "1_descriptives/**"
+  - "**/script4*.py"
+  - "lib/figstyle.py"
+  - "lib/slide_figures.py"
+  - "lib/latex_tables.py"
 ---
 
 # Figure and Table Standards (Nature / Science family first)

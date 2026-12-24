@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pyfixest as pf
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import inference_tools as it  # noqa: E402
 
 warnings.filterwarnings("ignore")

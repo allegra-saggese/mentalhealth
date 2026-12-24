@@ -1,7 +1,8 @@
 ---
 paths:
-  - "script*.py"
+  - "**/script*.py"
   - "*.py"
+  - "lib/*.py"
   - "tests/**/*.py"
   - "qa-scripts/**/*.py"
   - "explorations/**/*.py"
@@ -26,12 +27,12 @@ Code clarity and auditability beat cleverness. A reviewer who has never met us m
 
 ## 3. Naming and structure
 
-- Scripts: `script{stage}{letter}-{description}.py`, letters consecutive within a stage. Shared importable modules have no stage prefix (or use `script4_treatment.py`-style for stage-wide definitions).
-- Header: about 10 lines (purpose, inputs, outputs, run order, runtime). Longer history goes in `code-audit/`.
-- Outputs are dated `YYYY-MM-DD_{descriptor}.ext`; readers pick the newest with `latest_file_glob()`.
+- Scripts: `script{stage}{letter}-{description}.py`, in the numbered folder of its stage; the reported regressions are in `2_core/`, every check in `3_robustness/`. Shared importable modules live in `lib/`; scripts add it with `sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))`.
+- Header: about 10 lines (purpose, inputs, outputs, run order, runtime). Longer history goes in `docs/`.
+- Outputs are dated and tagged through `out_file()`; readers use `out_latest()`. The panel is read only through `pinned_panel()`, which stops on a panel that is not the named version.
 - Functions: `snake_case`, verb-noun, one job, typed arguments where it helps, no magic numbers (name them at the top or in the shared module).
 - Comments say WHY a non-obvious step exists, not what the line does. Identifiers carry the what.
-- Superseded code moves to `z-archive/` (or `first-stage-testing/`) with its output. Never deleted.
+- Superseded code moves to `archive/z-archive/` (or `archive/first-stage-testing/`) with its output. Never deleted.
 
 ## 4. Data handling
 

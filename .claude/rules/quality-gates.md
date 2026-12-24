@@ -1,7 +1,8 @@
 ---
 paths:
-  - "script*.py"
+  - "**/script*.py"
   - "*.py"
+  - "lib/*.py"
   - "tests/**/*.py"
 ---
 
