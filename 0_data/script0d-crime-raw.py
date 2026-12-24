@@ -7,10 +7,9 @@ Created on Sun Oct 19 11:05:15 2025
 
 Crime pipeline:
 1) Load cleaned annual crime files (total-v1) and stack into one incident-level table.
-2) Select violent-crime columns and collapse to demographic keys:
-   fips-year-sex-race-ethnicity (plus county/state labels).
-3) Build main county-year panel by collapsing demographics away:
-   fips-year totals for selected crime types and total_incidents.
+2) Select violent-crime columns.
+3) Build the main county-year table: fips-year totals for the selected crime
+   types and total_incidents, all arrests included (D-96).
 4) Optional extension (off by default): preserve disaggregation by
    sex/race/ethnicity/age bucket and save local extension outputs + QA.
 """
@@ -77,10 +76,6 @@ print(f"{bytes_used/1e6:.2f} MB  (~{bytes_used/1024**3:.2f} GiB)")
 mem_cols = (combined_df.memory_usage(deep=True)
             .sort_values(ascending=False))
 print(mem_cols.head(20))
-
-# collapse to year, fips, race, sex 
-keys = ["year", "state", "county", "fips", "sex_of_arrestee", 
-        "race_of_arrestee", "ethnicity_of_arrestee"]
 
 
 # ----------------------- DATA PART 1: SELECT KEY CRIME DATA -------------------- -#
@@ -208,20 +203,6 @@ crime_cols = ['aggravated_assault',
 
 # ----------------------- DATA PART 2: CREATE CRIME STAT DATA FOR USE  -------------------- -#
 
-# collapse to unit of observation 
-collapsed = (
-    combined_df.groupby(keys, as_index=False)[crime_cols].sum(min_count=1)
-)
-
-# total incidents across all crime types (per group)
-collapsed["total_incidents"] = collapsed[crime_cols].sum(axis=1)
-
-# count raw incident rows per group for sanity
-collapsed["n_rows"] = combined_df.groupby(keys).size().reset_index(name="n")["n"]
-
-#check avg incident / yr (and demog decomp) collapse size 
-7631205/209760 # 36.380649313501145
-
 # check fips uniqueness
 # group by year/state/county and count distinct FIPS in each
 check = (
@@ -236,25 +217,15 @@ violations = check[check["n_unique_fips"] > 1]
 print(f"Total groups with multiple FIPS: {len(violations)}") # no violations
 
 # ----------------------- DATA PART 3: COLLAPSE + EXPORT -------------------- -#
-# COLLAPSE again to ignore demographic data - NOTE: in future iterations we will want to create an extens
-# keys for the final panel (although state-county are redudant)
+# keys of the final table (state and county are redundant with fips)
 keys_fips = ["year", "state", "county", "fips"]
 
-# keep only crime columns that exist
-crime_cols_present = [c for c in crime_cols if c in collapsed.columns]
-
-# aggregate to fips × year (drop sex/race/ethnicity)
-agg_dict = {c: "sum" for c in crime_cols_present}
-if "n_rows" in collapsed.columns:
-    agg_dict["n_rows"] = "sum"   # optional: sum raw incident rows too
-
-collapsed_fips_only = (
-    collapsed.groupby(keys_fips, as_index=False)
-             .agg(agg_dict)
-)
-
-# recompute total incidents across all crime types
-collapsed_fips_only["total_incidents"] = collapsed_fips_only[crime_cols_present].sum(axis=1)
+# One row per county and year. Every arrest counts, also when sex, race or ethnicity is blank. (Until 2026-12-24 the counts passed through a
+# table by sex, race and ethnicity, and pandas drops blank groups: 5% to 10% of arrests a year from 2003 on, all with blank ethnicity, were lost; D-96.)
+by_county_year = combined_df.groupby(keys_fips)
+collapsed_fips_only = by_county_year[crime_cols].sum().assign(n_rows=by_county_year.size()).reset_index()
+collapsed_fips_only["total_incidents"] = collapsed_fips_only[crime_cols].sum(axis=1)
+assert collapsed_fips_only["n_rows"].sum() == len(combined_df), "arrest records were lost in the county-year table"
 # ----- ADD IN HERE HOW WE CAN TEST TO SEE IF THE CRIME TYPES CHANGE AT ALL 
 
 
@@ -306,11 +277,11 @@ if RUN_CRIME_DISAGG_EXTENSION:
         ]
         ext_crime_cols = [c for c in crime_cols if c in ext.columns]
         disagg = (
-            ext.groupby(ext_keys, as_index=False)[ext_crime_cols]
+            ext.groupby(ext_keys, as_index=False, dropna=False)[ext_crime_cols]
             .sum(min_count=1)
         )
         disagg["total_incidents"] = disagg[ext_crime_cols].sum(axis=1)
-        disagg["n_rows"] = ext.groupby(ext_keys).size().reset_index(name="n")["n"]
+        disagg["n_rows"] = ext.groupby(ext_keys, dropna=False).size().reset_index(name="n")["n"]
 
         disagg_out = os.path.join(local_ext_dir, f"{today_str}_crime_sex_age_race_disagg_extension.csv")
         disagg.to_csv(disagg_out, index=False)
@@ -318,7 +289,7 @@ if RUN_CRIME_DISAGG_EXTENSION:
 
         panel_keys = ["year", "state", "county", "fips", "sex_of_arrestee", "race_of_arrestee", "ethnicity_of_arrestee", "age_bucket"]
         panel = (
-            disagg.groupby(panel_keys, as_index=False)[ext_crime_cols + ["total_incidents", "n_rows"]]
+            disagg.groupby(panel_keys, as_index=False, dropna=False)[ext_crime_cols + ["total_incidents", "n_rows"]]
             .sum(min_count=1)
         )
         panel_out = os.path.join(local_ext_dir, f"{today_str}_crime_fips_year_sex_race_agebucket_extension.csv")

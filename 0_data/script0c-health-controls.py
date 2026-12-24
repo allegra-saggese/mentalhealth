@@ -1022,13 +1022,16 @@ def saipe():
                 cip=pd.to_numeric(d.iloc[:,13],errors="coerce")
             else:
                 # Fixed-width .dat, 2000-2002. Whitespace-delimited in practice:
-                # state, county, then the same field order as the .xls layout.
+                # state, county, then the .xls field order without postal code and name, so every position is 2 lower:
+                # 11 children in poverty (percent) | 20 median household income | 21, 22 its 90% bounds. (Until 2026-12-24
+                # income was read from 22, the upper bound; D-96.)
                 raw=[l for l in open(dest,"r",errors="ignore").read().splitlines() if l.strip()]
                 parts=[l.split() for l in raw]
                 st =pd.Series([q[0] if len(q)>0 else None for q in parts])
                 ct =pd.Series([q[1] if len(q)>1 else None for q in parts])
                 cip=pd.to_numeric(pd.Series([q[11] if len(q)>11 else None for q in parts]),errors="coerce")
-                mhi=pd.to_numeric(pd.Series([q[22] if len(q)>22 else None for q in parts]),errors="coerce")
+                mhi,low,high=(pd.to_numeric(pd.Series([q[k] if len(q)>k else None for q in parts]),errors="coerce") for k in (20,21,22))
+                assert mhi.between(low,high)[mhi.notna()].all(), f"SAIPE {y}: income is outside its own confidence bounds"
             # FIPS: both files carry these as numbers or space-padded strings, so
             # coerce to int before zero-padding. zfill on "  1" leaves the spaces.
             st=pd.to_numeric(st,errors="coerce"); ct=pd.to_numeric(ct,errors="coerce")
@@ -1041,8 +1044,8 @@ def saipe():
             f["year"]=y
             frames.append(f[["fips","year","saipe_median_hh_income","saipe_pct_children_poverty"]])
             print(f"  {y}: {len(f):,} counties")
-        except Exception as e:
-            print(f"  {y}: parse failed ({type(e).__name__}: {e})")
+        except Exception as e:                   # stop: a skipped year would leave income and child poverty blank (D-96)
+            raise RuntimeError(f"SAIPE {y}: could not read {dest}") from e
     return pd.concat(frames,ignore_index=True) if frames else pd.DataFrame()
 
 # =============================================================================

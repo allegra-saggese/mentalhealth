@@ -9,7 +9,7 @@ This project combines US health, crime, population, and agriculture data into on
 
 - **Python 3.13** (results produced on 3.13.5; macOS). Install the pinned packages with either
   `pip install -r requirements.txt` or `conda env create -f environment.yml` (the conda file installs Python and then the same pinned `requirements.txt`).
-  Key packages: `pandas`, `numpy`, `scipy`, `matplotlib`, `seaborn`, `scikit-learn`, **`pyfixest`** (all estimation), `statsmodels` and `wildboottest` (multiple-testing corrections and wild cluster bootstrap), `requests`, `openpyxl`, `pyarrow`; optional `plotly` + `kaleido` for maps.
+  Key packages: `pandas`, `numpy`, `scipy`, `matplotlib`, `seaborn`, `scikit-learn`, **`pyfixest`** (all estimation), `statsmodels` and `wildboottest` (multiple-testing corrections and wild cluster bootstrap), `requests`, `openpyxl`, `xlrd`, `pyarrow`; optional `plotly` + `kaleido` for maps.
 - **R 4.6** for two robustness steps: `R/honestdid.R` (Rambachan–Roth sensitivity analysis, package `HonestDiD`) and `R/dcdh.R` (de Chaisemartin–D'Haultfoeuille estimator, packages `DIDmultiplegtDYN` and `polars`; called by `script4d`). `R/cs_crosscheck.R` (package `did`) is a one-off check. Versions are pinned in `renv.lock`: `install.packages("renv"); renv::restore(lockfile = "renv.lock")`. The core regressions need no R.
 - `requirements-crosscheck.txt` lists the extra Python packages used only by the cross-check of the estimators; the pipeline does not need them.
 - **LaTeX (`pdflatex`)** only for compiling the table and slide fragments written by the `script4e-*` scripts; without it the `.tex` files are still written.
@@ -272,7 +272,7 @@ All sources are normalized to a 5-digit zero-padded string FIPS via `normalize_p
 ### CAFO Data Design
 The USDA Agricultural Census runs every five years (2002, 2007, 2012, 2017, 2022). `script0b` outputs **census years only** — no inter-census duplication in the compact file. `script0f` then forward-fills each census year's values to subsequent years (2002 → 2003–2006, 2007 → 2008–2011, etc.), treating the most recent census as the best available observation until the next one supersedes it.
 
-**CAFO zero-fill**: Counties absent from the census in a census year are confirmed to have zero operations (the agricultural census is exhaustive). Those county-years are set to 0 before forward-filling, so the confirmed zero propagates correctly to inter-census years. Only census years `{2002, 2007, 2012, 2017, 2022}` are zero-filled — non-census-year absences are left as NaN.
+**CAFO zero-fill**: Counties absent from the census in a census year are confirmed to have zero operations (the agricultural census is exhaustive). Those county-years are set to 0 before forward-filling, so the confirmed zero propagates correctly to inter-census years. Only census years `{2002, 2007, 2012, 2017, 2022}` are zero-filled — non-census-year absences are left as NaN. The rule holds only if every USDA record reaches the panel, so `script0b` stops when a county with USDA counts is missing from its table; until 2026-12-24 a faulty county list set 20 counties to zero in 2012 and 2017 by mistake (D-96).
 
 **Missing counts (D-34, 2026-10-16).** `script0f` zero-fills a county with no CAFO row for *any* species, and (D-53, 2026-10-25) sets any other blank species count in a census year to 0 before the forward-fill; before D-53 such a blank was filled with the previous wave's count, so a county whose last large dairy operation had closed kept it in the panel (119 county-years in 21 counties for T1, T3, T4). Because the census is exhaustive (checked against NASS for dairy in all five waves), `script4_treatment.load_panel` sets a missing `cafo_{species}_*` count to zero from 2002 on. 2000–01 stay missing: no census was taken in them, so a blank is an unmeasured year, not an absent operation.
 
@@ -304,15 +304,15 @@ Based on coverage audits (`script1a`):
 
 | File | Description |
 |------|-------------|
-| `YYYY-MM-DD_panel.csv` | Full rural panel, all years, **no FSIS columns** — primary analysis file (155 cols, 65,828 rows, 2000–2023, 2,879 counties, 2026-12-04 build) |
+| `YYYY-MM-DD_panel.csv` | Full rural panel, all years, **no FSIS columns** — primary analysis file (155 cols, 65,828 rows, 2000–2023, 2,879 counties, 2026-12-24 build) |
 | `YYYY-MM-DD_panel_05_10.csv` | Year slice 2005–2010 |
 | `YYYY-MM-DD_panel_10_20.csv` | Year slice 2010–2020 |
 | `YYYY-MM-DD_panel_census_years.csv` | USDA census years only: 2002, 2007, 2012, 2017, 2022 |
-| `YYYY-MM-DD_panel_fsis.csv` | 2007+ with FSIS columns (215 cols, 46,129 rows in the 2026-12-04 build) |
+| `YYYY-MM-DD_panel_fsis.csv` | 2007+ with FSIS columns (215 cols, 46,129 rows in the 2026-12-24 build) |
 
 ### Which panel the results use
 
-`lib/packages.py` names the panel version (`PANEL_VERSION`, 2026-12-04) and the checksum of both panel files. Every script finds the panel through `pinned_panel()`, which takes the newest file and stops if its contents are not that version. After an approved rebuild, update those lines; to try a new build once, set `MENTALHEALTH_ANY_PANEL=1`.
+`lib/packages.py` names the panel version (`PANEL_VERSION`, 2026-12-24) and the checksum of both panel files. Every script finds the panel through `pinned_panel()`, which takes the newest file and stops if its contents are not that version. After an approved rebuild, update those lines; to try a new build once, set `MENTALHEALTH_ANY_PANEL=1`.
 
 ```python
 import sys; sys.path.insert(0, "lib")          # from the repository folder

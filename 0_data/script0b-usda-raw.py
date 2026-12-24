@@ -505,6 +505,8 @@ df_big = df_big.merge(
     validate="m:1",
     indicator=True,
 )
+# A county code without a name in the list keeps its USDA name: the counts below are grouped by name too, and pandas drops blank groups (D-96)
+df_big["county_fips_name"] = df_big["county_fips_name"].fillna(df_big["county_name"])
 print("FIPS merge status:")
 print(df_big["_merge"].value_counts(dropna=False))
 
@@ -792,6 +794,10 @@ summary_compact.columns.name = None
 for size_col in ["small", "medium", "large"]:
     if size_col not in summary_compact.columns:
         summary_compact[size_col] = 0
+
+# no county may be lost here: script0f reads a missing county as zero operations (D-34)
+_in, _out = (set(zip(d["fips_generated"], d["year"])) for d in (_summary_src, summary_compact))
+assert _in == _out, f"{len(_in - _out)} county-years with USDA operation counts are missing from the size table, e.g. {sorted(_in - _out)[:5]}"
 
 
 # =============================================================================

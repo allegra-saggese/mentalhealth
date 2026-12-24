@@ -50,9 +50,9 @@ codebooks_dir  = os.path.join(output_dir, "codebooks")
 # The date is the build's file name; a rebuild on another day is accepted when its contents (checksum) are the same.
 # ---------------------------------------------------------------------------
 merged_dir     = os.path.join(db_data, "merged")
-PANEL_VERSION  = "2026-12-04"
-PANEL_SHA256   = {"panel":      "1e32590e87cb4115f7b5d4dcee4151a73ab0a79f8abdd9ce01d6fd600f5160db",    # 65,828 rows x 155 columns
-                  "panel_fsis": "7941f5344b23937b7988ef70e2834fbb1c2f72ee39595a68e30bbe98a7ce7360"}    # 46,129 rows x 215 columns
+PANEL_VERSION  = "2026-12-24"
+PANEL_SHA256   = {"panel":      "c1c7d74484dfd664ded913ca5250599e1d4397636bdb41d03f7a5c245e1b54f7",    # 65,828 rows x 155 columns
+                  "panel_fsis": "24cd84768fefa3f2e5f900bb0f40ee9e738cfc1f4fe7a2da864c3d7036de82be"}    # 46,129 rows x 215 columns
 
 
 class PanelVersionError(RuntimeError):

@@ -167,7 +167,9 @@ if not comma_files:
     raise FileNotFoundError("No comma-delimited 2010 FIPS file found in raw/fips")
 comma_2010 = [p for p in comma_files if "2010" in os.path.basename(p).lower()]
 comma_target = comma_2010[0] if comma_2010 else comma_files[0]
-fips_10 = pd.read_table(comma_target, sep=",", engine="python", encoding="latin1", on_bad_lines="warn")
+# Town names such as "District 1, Orleans" contain a comma, so those lines have an extra field. Keep the first 7 fields: the state and county
+# codes come first and the town name is dropped below. (Until 2026-12-24 these lines were skipped, which lost 31 counties; decision D-96.)
+fips_10 = pd.read_table(comma_target, sep=",", engine="python", encoding="latin1", on_bad_lines=lambda fields: fields[:7])
 
 
 # generate the FIPS code by merging state code + county code;  with year, standardizing format 
@@ -305,6 +307,10 @@ fips_annual_full_v2 = (
     .drop_duplicates(["fips", "year"], keep="first")
     .reset_index(drop=True)
 )
+
+# every year must list all US counties: 3,141 to 3,144, depending on the year's boundaries
+counties_per_year = fips_annual_full_v2.groupby("year")["fips"].nunique()
+assert counties_per_year.between(3141, 3144).all(), f"county list incomplete:\n{counties_per_year[~counties_per_year.between(3141, 3144)]}"
 
 # stash for population merges below
 fips_for_pop = fips_annual_full_v2[["fips", "county", "state_code", "county_code", "year"]].copy()
