@@ -40,7 +40,9 @@ expand an existing large dairy, or have one throughout, are left out because the
 **County groups used in the descriptive figures:** never large dairy; enters; expands only; large dairy throughout.
 
 **Outcomes (7):** poor mental-health days, frequent mental distress, deaths of despair, aggravated assault, assault (all severities),
-violence index (partial), NIBRS curated total. The NIBRS series are arrests, not offences known to police.
+violence index (partial), NIBRS curated total. The NIBRS series are arrests, not offences known to police. *Assault (all severities)* is
+aggravated assault, simple assault and intimidation. The *violence index* (aggravated assault, rape, intimidation) is shown in the robustness
+exhibits only: it counts intimidation without simple assault, and in 2011–2012 Ohio moved arrests from one to the other (D-97).
 
 ---
 

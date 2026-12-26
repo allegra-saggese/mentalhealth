@@ -19,7 +19,7 @@ import pandas as pd
 from designs import FSIS_WINDOW
 from estimators import INCLUDE_LPDID                      # False: no LP-DiD tables or columns (D-57)
 from packages import out_glob, pinned_panel, tables_dir
-from script4_treatment import LATEX_OUT, REPORT_CS_ARM
+from script4_treatment import LATEX_OUT, OUTCOMES, REPORT_CS_ARM
 
 OUT = LATEX_OUT                           # output/latex (packages.latex_dir)
 TAB = os.path.join(LATEX_OUT, "tables")
@@ -39,8 +39,7 @@ def panel_date():
 
 
 # =============================================================== labels and number formats
-OUTS = ["Poor MH Days", "Frequent Mental Distress", "Deaths of Despair", "Aggravated Assault",
-        "Assault, all severities", "Violence index (partial)", "NIBRS curated total"]
+OUTS = list(OUTCOMES)                     # the seven outcomes; the reported tables show REPORT_OUTCOMES (D-97)
 
 
 DEC = {"Poor MH Days": 3, "Frequent Mental Distress": 1, "Deaths of Despair": 3,
@@ -48,12 +47,20 @@ DEC = {"Poor MH Days": 3, "Frequent Mental Distress": 1, "Deaths of Despair": 3,
        "Violence index (partial)": 2, "NIBRS curated total": 2}
 
 
-HEAD7 = r""" & \multicolumn{2}{c}{Mental health} & Mortality & \multicolumn{4}{c}{Arrests per 100{,}000} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-4}\cmidrule(lr){5-8}
- & Poor MH & Freq.\ mental & Deaths of & Agg. & Assault, & Violence & NIBRS \\
- & days & distress & despair & assault & all sev. & (partial) & total \\
- & (1) & (2) & (3) & (4) & (5) & (6) & (7) \\
-\midrule"""
+COLUMN = {"Poor MH Days": ("Poor MH", "days"), "Frequent Mental Distress": (r"Freq.\ mental", "distress"), "Deaths of Despair": ("Deaths of", "despair"),
+          "Aggravated Assault": ("Agg.", "assault"), "Assault, all severities": ("Assault,", "all sev."),
+          "Violence index (partial)": ("Violence", "(partial)"), "NIBRS curated total": ("NIBRS", "total")}
+
+
+def head(outs):
+    """Column heads of a table with one column per outcome: mental health (2), mortality (1), then the crime outcomes in `outs`."""
+    n = len(outs)
+    return "\n".join([r" & \multicolumn{2}{c}{Mental health} & Mortality & \multicolumn{%d}{c}{Arrests per 100{,}000} \\" % (n - 3),
+                      r"\cmidrule(lr){2-3}\cmidrule(lr){4-4}\cmidrule(lr){5-%d}" % (n + 1),
+                      " & " + " & ".join(COLUMN[o][0] for o in outs) + r" \\", " & " + " & ".join(COLUMN[o][1] for o in outs) + r" \\",
+                      " & " + " & ".join(f"({k})" for k in range(1, n + 1)) + r" \\", r"\midrule"])
+
+
 # Panel letters are assigned when a table is built, so a table restricted to the
 # reported treatments is lettered A, B, C, D rather than skipping T2's letter.
 PANELS = [("T1", "Presence of a large dairy CAFO (T1)", "Large dairy CAFO (0/1)"),
@@ -94,9 +101,10 @@ def save(name, body):
 TCOL = {"T1": "tr_e1_lg_bin", "T2": "tr_i3_lg_count", "T3": "tr_i4_lg_p10k", "T4": "tr_c3_log_lg"}
 TLAB = {"T1": "T1 presence", "T2": "T2 count", "T3": "T3 per 10,000", "T4": r"T4 $\log(1+$count$)$", "E2": "E2 absorbing"}
 
+ASSAULT_NOTE = " Assault, all severities, is aggravated assault, simple assault and intimidation."
 NOTES = {
  "tab_A2.tex": ("Large dairy CAFOs and county outcomes: two-way fixed effects (A2)",
-   "Each coefficient is from a separate regression of the column outcome on the panel's treatment, county and year fixed effects and the step-8 controls (median household income, unemployment, \\% 65 and older, \\% Hispanic, \\% below 18, children in poverty, \\% Asian/AIAN/NHPI, \\% Black). T4 also includes log population. Only switching counties identify the coefficient. Standard errors clustered by state in parentheses."),
+   "Each coefficient is from a separate regression of the column outcome on the panel's treatment, county and year fixed effects and the step-8 controls (median household income, unemployment, \\% 65 and older, \\% Hispanic, \\% below 18, children in poverty, \\% Asian/AIAN/NHPI, \\% Black). T4 also includes log population. Only switching counties identify the coefficient." + ASSAULT_NOTE + " Standard errors clustered by state in parentheses."),
  "tab_A2_all_treatments.tex": ("ROBUSTNESS. Two-way fixed effects, all treatments including the count T2 (A2)",
    "As the A2 table, with the raw count of large dairy CAFOs (T2) added. T2 and T4 include log population. Not in the reported set."),
  "tab_A1.tex": ("ROBUSTNESS. Large dairy CAFOs and county outcomes: pooled with state fixed effects (A1)",
@@ -110,11 +118,11 @@ NOTES = {
  "tab_A4_all_treatments.tex": ("ROBUSTNESS. Dairy CAFOs, slaughterhouses and mental health, all treatments (A4)",
    "As the A4 table, with the count T2 added. Not in the reported set."),
  "tab_A4_crime.tex": (f"Dairy CAFOs, slaughterhouses and crime, {FSIS_WINDOW[0]}--{FSIS_WINDOW[1]} (A4)",
-   f"As the A4 mental-health table, for the four NIBRS crime outcomes (arrests per 100,000), each over its own years inside {FSIS_WINDOW[0]}--{FSIS_WINDOW[1]}, ending 2021 (D-94). Standard errors clustered by state in parentheses."),
+   f"As the A4 mental-health table, for the NIBRS crime outcomes (arrests per 100,000), each over its own years inside {FSIS_WINDOW[0]}--{FSIS_WINDOW[1]}, ending 2021 (D-94).{ASSAULT_NOTE} Standard errors clustered by state in parentheses."),
  "tab_A4_crime_all_treatments.tex": ("ROBUSTNESS. Dairy CAFOs, slaughterhouses and crime, all treatments (A4)",
    "As the A4 crime table, with the count T2 added. Not in the reported set."),
  "tab_A6.tex": ("Two-way fixed effects versus Callaway--Sant'Anna, absorbing treatment E2 (A6)",
-   "All rows use E2. CS: cohort-size-weighted average of post-treatment ATT$(g,t)$ with not-yet- and never-treated controls; standard errors from a 300-replication state cluster bootstrap."),
+   "All rows use E2. CS: cohort-size-weighted average of post-treatment ATT$(g,t)$ with not-yet- and never-treated controls; standard errors from a 300-replication state cluster bootstrap." + ASSAULT_NOTE),
  "tab_A7_lpdid.tex": ("LP-DiD, absorbing treatment E2 (A7)",
    "Each cell is one stacked regression of $Y_{t+h}-Y_{t-1}$ on a newly-treated indicator with event-year fixed effects and step-8 controls at $t-1$, on newly treated and clean (not-yet- and never-treated) counties. $h<-1$ are pre-trend tests. Standard errors clustered by state."),
  "tab_A2_conley.tex": ("Spatial standard errors for A2",
@@ -131,26 +139,26 @@ NOTES["tab_A5_pretrend_baseline.tex"] = (NOTES["tab_A5_pretrend.tex"][0], "Pre-p
 
 
 # =============================================================== table bodies
-def twfe_table(grid, reg, fe_county, panels=None):
+def twfe_table(grid, reg, fe_county, panels=None, outs=OUTS):
     """A1 or A2: one panel per treatment, one column per outcome."""
     d = grid[grid.registry == reg]
     PN = PANELS if panels is None else [x for x in PANELS if x[0] in panels]
     PN = [(t, f"Panel {chr(65 + i)}. {title}", lab) for i, (t, title, lab) in enumerate(PN)]
-    L = [r"\begin{tabular}{l*{7}{c}}", r"\toprule", HEAD7]
+    L = [r"\begin{tabular}{l*{%d}{c}}" % len(outs), r"\toprule", head(outs)]
     for i, (t, title, lab) in enumerate(PN):
         r = d[d.treatment_id == t].set_index("outcome")
-        L.append(f"\\multicolumn{{8}}{{l}}{{\\textit{{{title}}}}} \\\\")
-        L.append(lab + " & " + " & ".join(coef(r.loc[o, "beta"], r.loc[o, "p_state"], DEC[o]) if o in r.index else "" for o in OUTS) + r" \\")
-        L.append(" & " + " & ".join(se(r.loc[o, "se_state"], DEC[o]) if o in r.index else "" for o in OUTS) + r" \\")
-        L.append("Switching counties & " + " & ".join(f"{int(r.loc[o,'n_switchers']):,}" if o in r.index else "" for o in OUTS) + r" \\")
+        L.append(f"\\multicolumn{{{len(outs) + 1}}}{{l}}{{\\textit{{{title}}}}} \\\\")
+        L.append(lab + " & " + " & ".join(coef(r.loc[o, "beta"], r.loc[o, "p_state"], DEC[o]) if o in r.index else "" for o in outs) + r" \\")
+        L.append(" & " + " & ".join(se(r.loc[o, "se_state"], DEC[o]) if o in r.index else "" for o in outs) + r" \\")
+        L.append("Switching counties & " + " & ".join(f"{int(r.loc[o,'n_switchers']):,}" if o in r.index else "" for o in outs) + r" \\")
         if i < len(PN) - 1:
             L.append(r"\addlinespace")
     r = d[d.treatment_id == "T1"].set_index("outcome")
-    yes, no = " & ".join(["Yes"] * 7), " & ".join(["No"] * 7)
+    yes, no = " & ".join(["Yes"] * len(outs)), " & ".join(["No"] * len(outs))
     L += [r"\midrule",
-          "Observations & " + " & ".join(f"{int(r.loc[o,'N']):,}" for o in OUTS) + r" \\",
-          "Counties & " + " & ".join(f"{int(r.loc[o,'n_counties']):,}" for o in OUTS) + r" \\",
-          "State clusters & " + " & ".join(f"{int(r.loc[o,'n_states'])}" for o in OUTS) + r" \\",
+          "Observations & " + " & ".join(f"{int(r.loc[o,'N']):,}" for o in outs) + r" \\",
+          "Counties & " + " & ".join(f"{int(r.loc[o,'n_counties']):,}" for o in outs) + r" \\",
+          "State clusters & " + " & ".join(f"{int(r.loc[o,'n_states'])}" for o in outs) + r" \\",
           "Controls & " + yes + r" \\",
           "County FE & " + (yes if fe_county else no) + r" \\",
           "State FE & " + (no if fe_county else yes) + r" \\",
@@ -158,12 +166,12 @@ def twfe_table(grid, reg, fe_county, panels=None):
     return "\n".join(L)
 
 
-def a5_pretrend_table(a5):
+def a5_pretrend_table(a5, outs=OUTS):
     """A5: number of pre-period coefficients significant at 5%, for every version of the event study found in `a5`."""
     reg_lab = {"A5": "Baseline", "A5_popbase": r"+ log pop.\ (2000) $\times$ year"}
     L = [r"\begin{tabular}{llccc}", r"\toprule",
          r"Outcome & Specification & Pre-period coefs & Significant at 5\% & Min $p$ \\", r"\midrule"]
-    for o in OUTS:
+    for o in outs:
         for reg in ["A5", "A5_popbase"]:
             pre = a5[(a5.registry == reg) & (a5.outcome == o) & (a5.event_time < -1)]
             if pre.empty:
@@ -178,26 +186,26 @@ def a5_pretrend_table(a5):
     return "\n".join(L)
 
 
-def a6_table(a6, grid, arms):
+def a6_table(a6, grid, arms, outs=OUTS):
     """A6: fixed effects next to Callaway-Sant'Anna, one row pair per arm in `arms`."""
     ov = a6[a6.agg_level == "overall_ATT"].copy()
     ov["p"] = [pnorm(b, s) for b, s in zip(ov.att, ov.se_state)]
     d2 = grid[(grid.registry == "A2") & (grid.treatment_id == "E2")].set_index("outcome")
-    L = [r"\begin{tabular}{l*{7}{c}}", r"\toprule", HEAD7,
-         "TWFE (county $+$ year FE) & " + " & ".join(coef(d2.loc[o, "beta"], d2.loc[o, "p_state"], DEC[o]) for o in OUTS) + r" \\",
-         " & " + " & ".join(se(d2.loc[o, "se_state"], DEC[o]) for o in OUTS) + r" \\ \addlinespace"]
+    L = [r"\begin{tabular}{l*{%d}{c}}" % len(outs), r"\toprule", head(outs),
+         "TWFE (county $+$ year FE) & " + " & ".join(coef(d2.loc[o, "beta"], d2.loc[o, "p_state"], DEC[o]) for o in outs) + r" \\",
+         " & " + " & ".join(se(d2.loc[o, "se_state"], DEC[o]) for o in outs) + r" \\ \addlinespace"]
     for arm, lab in [("unconditional", "Callaway--Sant'Anna, unconditional"),
                      ("covariate-adjusted", "Callaway--Sant'Anna, covariate-adjusted")]:
         if arm not in arms:
             continue
         x = ov[ov.arm == arm].set_index("outcome")
-        L.append(lab + " & " + " & ".join(coef(x.loc[o, "att"], x.loc[o, "p"], DEC[o]) if o in x.index else "" for o in OUTS) + r" \\")
-        L.append(" & " + " & ".join(se(x.loc[o, "se_state"], DEC[o]) if o in x.index else "" for o in OUTS) + r" \\ \addlinespace")
+        L.append(lab + " & " + " & ".join(coef(x.loc[o, "att"], x.loc[o, "p"], DEC[o]) if o in x.index else "" for o in outs) + r" \\")
+        L.append(" & " + " & ".join(se(x.loc[o, "se_state"], DEC[o]) if o in x.index else "" for o in outs) + r" \\ \addlinespace")
     x = ov[ov.arm == REPORT_CS_ARM].set_index("outcome")
     L += [r"\midrule",
-          "Observations (TWFE) & " + " & ".join(f"{int(d2.loc[o,'N']):,}" for o in OUTS) + r" \\",
-          "Switching counties (TWFE) & " + " & ".join(f"{int(d2.loc[o,'n_switchers']):,}" for o in OUTS) + r" \\",
-          "Cohorts used (CS) & " + " & ".join(f"{int(x.loc[o,'n_cohorts'])}" if o in x.index else "" for o in OUTS) + r" \\",
+          "Observations (TWFE) & " + " & ".join(f"{int(d2.loc[o,'N']):,}" for o in outs) + r" \\",
+          "Switching counties (TWFE) & " + " & ".join(f"{int(d2.loc[o,'n_switchers']):,}" for o in outs) + r" \\",
+          "Cohorts used (CS) & " + " & ".join(f"{int(x.loc[o,'n_cohorts'])}" if o in x.index else "" for o in outs) + r" \\",
           r"\bottomrule", r"\end{tabular}"]
     return "\n".join(L)
 

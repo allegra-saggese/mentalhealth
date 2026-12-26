@@ -45,7 +45,7 @@ VERIFIED_WAVES = [2002, 2007, 2012, 2017]
 #                     (46.7% of values identical to prior year), release-year dated,
 #                     and discontinued after the 2022 release.
 #   crime_agg_assault              2000-2021  (38.1%)  aggravated assault, alone
-#   assault_total_per100k          2000-2021  (38.1%)  agg + simple (79% simple)
+#   assault_total_per100k          2000-2021  (38.1%)  agg + simple + intimidation (72% simple; D-97)
 #   violence_index_partial         2000-2021  (38.1%)  agg assault + rape + intimidation
 #   total_incidents_per100k        2000-2021  (38.1%)  NIBRS curated 12-offence total
 #   NOTE: all NIBRS variables are ARREST counts, not offences known to police.
@@ -275,11 +275,15 @@ def load_panel(animal="dairy", verified_waves_only=False):
     # offence in these counties, annually dated, no pooling.
     df["crime_agg_assault"] = df["aggravated_assault_per100k"]
 
-    # Renamed from `crime_assault`. Aggravated + simple assault. Explicitly NOT a
-    # violent-crime measure: 79% of it is SIMPLE assault, which UCR excludes from
-    # its violent-crime definition. Named for what it is.
+    # The three NIBRS assault offences: aggravated assault, simple assault and
+    # intimidation (D-97). All three together, because in 2011-2012 Ohio moved
+    # arrests from simple assault to intimidation; a sum with only one of the two
+    # jumps there without any change in arrests. Explicitly NOT a violent-crime
+    # measure: 72% of it is SIMPLE assault, which UCR excludes from its
+    # violent-crime definition. Until 2026-12-24 it left out intimidation.
     df["assault_total_per100k"] = (df["aggravated_assault_per100k"].fillna(0)
-                                    + df["simple_assault_per100k"].fillna(0))
+                                    + df["simple_assault_per100k"].fillna(0)
+                                    + df["intimidation_per100k"].fillna(0))
     df.loc[df["total_incidents_per100k"].isna(), "assault_total_per100k"] = np.nan
 
     # Partial violence index -- NOT the UCR definition. Aggravated assault + rape
@@ -289,6 +293,8 @@ def load_panel(animal="dairy", verified_waves_only=False):
     # `crime_cols` does not extract it, so adding it requires re-running stage 0.
     # Homicide is also absent from NIBRS here (`homicides` is CHR-sourced).
     # Label this "violent offences against persons (partial, non-UCR)".
+    # It counts intimidation without simple assault, so it jumps in Ohio in 2011:
+    # shown in the robustness exhibits only (D-97).
     _vi = (df["aggravated_assault_per100k"].fillna(0)
            + df["rape_per100k"].fillna(0)
            + df["intimidation_per100k"].fillna(0))
@@ -523,6 +529,7 @@ REPORT_TREATMENTS = ["T1", "T3", "T4", "E2"]    # T2 not reported
 REPORT_FE         = "A2"                        # county + year FE; A1 (state FE) not reported
 REPORT_SE         = "state"                     # se_state / p_state; county and hetero not reported
 REPORT_CS_ARM     = "covariate-adjusted"        # unconditional CS not reported
+REPORT_OUTCOMES   = [o for o in OUTCOMES if o != "Violence index (partial)"]    # the index is in the robustness exhibits only (D-97)
 
 # ---------------------------------------------------------------------------
 # A3 CONDITIONING SET -- other large CAFO types (added 2026-09-28)

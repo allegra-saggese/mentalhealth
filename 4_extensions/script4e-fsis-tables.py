@@ -27,7 +27,7 @@ from designs import OUTCOME_WINDOWS, species_treatments
 from latex_tables import SLIDE_OUT, T4A, TAB, TCOL, coef, latest, save, se, vif_table, write_table_documents
 from main_regressions import design_results
 from packages import db_data, keep_previous, maps_dir, out_file, out_latest, tables_dir
-from script4_treatment import COVARIATE_ORDER, OUTCOMES, REPORT_TREATMENTS, load_panel
+from script4_treatment import COVARIATE_ORDER, OUTCOMES, REPORT_OUTCOMES, REPORT_TREATMENTS, load_panel
 
 TODAY = date.today().strftime("%Y-%m-%d")
 
@@ -78,7 +78,7 @@ def fsis_tables():
         raise SystemExit("No A4 results found: run 4_extensions/script4a-dairy-fsis.py first.")
     written.append(save("tab_A4.tex", a4_table(a4, [t for t in TCOL if t in REPORT_TREATMENTS])))   # reported
     written.append(save("tab_A4_all_treatments.tex", a4_table(a4, list(TCOL))))                     # robustness
-    written.append(save("tab_A4_crime.tex", a4_table(a4, [t for t in TCOL if t in REPORT_TREATMENTS], A4_CRIME)))   # reported (D-94)
+    written.append(save("tab_A4_crime.tex", a4_table(a4, [t for t in TCOL if t in REPORT_TREATMENTS], [o for o in A4_CRIME if o in REPORT_OUTCOMES])))   # reported (D-94, D-97)
     written.append(save("tab_A4_crime_all_treatments.tex", a4_table(a4, list(TCOL), A4_CRIME)))                  # robustness (D-94)
     vif = design_results("VIF_audit")
     written.append(save("tab_vif_A4.tex", vif_table(vif, "A4", ["Poor MH Days", "Frequent Mental Distress"],

@@ -2,10 +2,10 @@
 % TABLE: Covariates EXCLUDED FOR CAUSE
 % -----------------------------------------------------------------------------
 % Five covariates excluded on SUBSTANTIVE grounds -- collider bias, a spliced
-% measure break, an unusable series, and one with no usable variation.
+% measure break, an unusable series, and one dropped on team feedback (D-31).
 % These are NOT coverage exclusions. See CONTROL-DECISION-REGISTER.md, D-29.
 %
-% Generated 2026-09-29.  Requires: booktabs, adjustbox.
+% Written 2026-09-29, revised 2026-12-26.  Requires: booktabs, adjustbox.
 % =============================================================================
 \begin{table}[htbp]
 \centering
@@ -19,8 +19,7 @@
 \texttt{adult\_smoking} &
   Collider &
   Responds both to distress (the outcome) and to local economic shocks (the
-  treatment). Conditioning on it induces bias. Also fails the pre-trend test
-  (2 significant pre-period coefficients). \\
+  treatment). Conditioning on it induces bias. \\
 \addlinespace
 \texttt{teen\_births} &
   Collider &
@@ -36,11 +35,10 @@
   No usable series &
   No consistent measurement across the panel window; available 2011--2023 only. \\
 \addlinespace
-\texttt{\%\_native\_hawaiian/} &
-  No variation &
-  Negligible population share in non-metropolitan counties; contributes no
-  usable within-county variation. \\
-\texttt{other\_pacific\_islander} & & \\
+\texttt{\%\_female} &
+  Little variation &
+  In the first control set; dropped on 12 October 2026 (D-31) because it varies
+  little within counties. \\
 \bottomrule
 \end{tabular}
 \end{adjustbox}
@@ -48,8 +46,9 @@
 \vspace{0.4em}
 \begin{minipage}{\textwidth}
 \footnotesize
-\textit{Note.} These exclusions are substantive, not empirical: none depends on
-the estimated coefficient, and all were fixed before estimation. A collider is
+\textit{Note.} The reasons are substantive: none refers to the size of an
+estimate. The exclusions were decided on 29 September 2026 (D-29) and 12 October
+2026 (D-31), when first estimates already existed. A collider is
 excluded because conditioning on a variable caused by both treatment and outcome
 \emph{creates} bias where none existed. Coverage is not a ground for any
 exclusion in this table.

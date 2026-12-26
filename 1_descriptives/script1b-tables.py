@@ -471,8 +471,8 @@ OUTCOME_META = {
 "frequent_mental_distress_per100k": dict(v="v145",src="BRFSS",yrs="2022",lag=3,note="Exists only from release 2016 -> only 2 CS cohorts, 14 (g,t) cells. Weakest foundation; the one CS-significant result sits here and its pre-period swallows the effect."),
 "crude_rate_from_census_pop":   dict(v="CDC WONDER",src="CDC/NCHS mortality",yrs="varies",lag="n/a",note="Deaths of despair. CDC suppresses <10 deaths -> 22.6% coverage. Truncated after 2020 (source coverage falls to zero)."),
 "crime_agg_assault":            dict(v="NIBRS",src="FBI NIBRS arrestee segment",yrs="incident year",lag=0,note="ARRESTS not offences (D-09). Largest genuine UCR violent component available."),
-"assault_total_per100k":        dict(v="NIBRS",src="FBI NIBRS arrestee segment",yrs="incident year",lag=0,note="ARRESTS. Renamed from crime_assault (D-07). 79% SIMPLE assault, which UCR EXCLUDES from violent crime -- never present as a violent-crime measure. r=0.989 with total_incidents."),
-"violence_index_partial":       dict(v="NIBRS",src="FBI NIBRS arrestee segment",yrs="incident year",lag=0,note="ARRESTS. agg assault + rape + intimidation. NON-UCR (robbery and homicide missing). r=0.916 with agg assault -- 67% agg assault by construction."),
+"assault_total_per100k":        dict(v="NIBRS",src="FBI NIBRS arrestee segment",yrs="incident year",lag=0,note="ARRESTS. Aggravated + simple assault + intimidation (D-97; intimidation left out before). 72% SIMPLE assault, which UCR EXCLUDES from violent crime -- never present as a violent-crime measure. r=0.998 with total_incidents."),
+"violence_index_partial":       dict(v="NIBRS",src="FBI NIBRS arrestee segment",yrs="incident year",lag=0,note="ARRESTS. agg assault + rape + intimidation. NON-UCR (robbery and homicide missing). Robustness only (D-97). r=0.916 with agg assault -- 67% agg assault by construction."),
 "total_incidents_per100k":      dict(v="NIBRS",src="FBI NIBRS arrestee segment",yrs="incident year",lag=0,note="ARRESTS. NOT all crime: a curated 12-offence sum, no property or drug offences (D-08). 86% assault."),
 }
 
@@ -650,7 +650,7 @@ AUG = {
  "t_rel":             "DERIVED: year - cohort. Event time. Carries the 5-year census timing error.",
  "log_pop":           "DERIVED: log(population), population>0 only.",
  "crime_agg_assault": "DERIVED: = aggravated_assault_per100k, promoted to a standalone outcome.",
- "assault_total_per100k": "DERIVED: aggravated + simple assault per 100k, NaN-masked on total_incidents coverage. 79% simple assault.",
+ "assault_total_per100k": "DERIVED: aggravated + simple assault + intimidation per 100k (D-97), NaN-masked on total_incidents coverage. 72% simple assault.",
  "violence_index_partial":"DERIVED: aggravated assault + rape + intimidation per 100k, NaN-masked on total_incidents coverage. NON-UCR (robbery and homicide absent).",
  "crude_rate_from_census_pop":"CONSTRUCTED in script0f: deaths / census population x 100,000. Used instead of CDC's own crude rate because CDC suppresses it below 10 deaths. Truncated after 2020 (source coverage falls to zero).",
  "total_incidents_per100k":"CONSTRUCTED in script0d: sum of a CURATED 12-offence list, per 100k. Not all crime -- no property or drug offences.",

@@ -4,7 +4,7 @@
 slide_figures.py -- the slide canvas, labels and colours shared by 2_core/script4f-core-figures.py and 3_robustness/script4f-robustness-figures.py.
 
 Slide-format figures: 145 x 70 mm canvas, 8 pt text, placed at 1:1 in a 16:9 Beamer frame. Most are drawn twice: `main` = Poor MH Days, Frequent
-Mental Distress and Deaths of Despair (1 x 3 panels); `backup` = the four crime outcomes (2 x 2 panels). Output-name tag 4f-slides.
+Mental Distress and Deaths of Despair (1 x 3 panels); `backup` = the crime outcomes (three in the core figures, four in the robustness ones). Output-name tag 4f-slides.
 Style:   figstyle.py
 """
 import matplotlib as mpl
@@ -13,6 +13,7 @@ import pandas as pd
 
 import figstyle
 from packages import figs_dir, tagged
+from script4_treatment import REPORT_OUTCOMES
 
 SHORT_OUTCOME = {"Poor MH Days": "Poor MH Days", "Frequent Mental Distress": "Freq. mental distress", "Deaths of Despair": "Deaths of despair",
                  "Aggravated Assault": "Aggravated assault", "Assault, all severities": "Assault, all", "Violence index (partial)": "Violence index",
@@ -26,6 +27,7 @@ MENTAL_OUTCOMES = ["Poor MH Days", "Frequent Mental Distress", "Deaths of Despai
 CRIME_OUTCOMES = ["Aggravated Assault", "Assault, all severities", "Violence index (partial)", "NIBRS curated total"]
 SLIDE_DIR = figs_dir      # output-name tag "4f-slides"
 SLIDE_GROUPS = {"main": MENTAL_OUTCOMES, "backup": CRIME_OUTCOMES}
+REPORT_GROUPS = {tag: [o for o in outs if o in REPORT_OUTCOMES] for tag, outs in SLIDE_GROUPS.items()}    # core figures: no violence index (D-97)
 TALK_OUTCOMES = ["Poor MH Days", "Frequent Mental Distress"]          # deck_research_talk: the two mental-health outcomes only
 TALK_TITLES = {"Poor MH Days": "Poor mental health days", "Frequent Mental Distress": "Frequent Mental Distress"}
 TALK_ROWS = {"T1": "Presence (0/1)", "T3": "Per 10,000 residents", "T4": "Log(1 + count)", "E2": "First expansion",
@@ -114,8 +116,8 @@ def slide_forest(tidy, panels, rows, row_labels, xlabel, stem, tag, series=None,
     print("wrote", *figstyle.save_figure(fig, SLIDE_DIR, tagged("4f-slides", f"{stem}__{tag}"), png_dpi=300))
 
 
-def _emit(tidy, stem, rows, row_labels, xlabel, **kw):
-    for tag, outs in SLIDE_GROUPS.items():
+def _emit(tidy, stem, rows, row_labels, xlabel, groups=SLIDE_GROUPS, **kw):
+    for tag, outs in groups.items():
         slide_forest(tidy, outs, rows, row_labels, xlabel, stem, tag, **kw)
 
 
@@ -148,6 +150,6 @@ def slide_panels(panels, draw, stem, tag, xlabel=None, ylabel=None, grid=None, h
     print("wrote", *figstyle.save_figure(fig, figs_dir, tagged("4f-slides", f"{stem}__{tag}" if tag else stem), png_dpi=300))
 
 
-def _emit_panels(draw, stem, **kw):
-    for tag, outs in SLIDE_GROUPS.items():
+def _emit_panels(draw, stem, groups=SLIDE_GROUPS, **kw):
+    for tag, outs in groups.items():
         slide_panels(outs, draw, stem, tag, **kw)

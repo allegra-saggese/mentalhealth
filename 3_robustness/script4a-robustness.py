@@ -675,10 +675,13 @@ def timing_cell(task):
                     got[(variant, "CS")] = cs_rows(okey, tag, variant, d, a)
                 except Exception as ex:
                     fail(okey, tag, variant, "Callaway-Sant'Anna", ex)
-            if (ctype, scope, okey, tag) == ("dairy", "large", "Poor MH Days", "E2"):   # anticipation = 0 must reproduce 2026-10-24_4d-estimators
-                assert abs(got[("stored: yearly panel", "TWFE")] - 0.0962736516527977) < 1e-8, "stored TWFE not reproduced"
-                assert abs(got[("stored: yearly panel, base year g-1", "CS")] - 0.0371822515715011) < 1e-8, "stored Callaway-Sant'Anna not reproduced"
-                print("  check: stored TWFE 0.0963 and Callaway-Sant'Anna 0.0372 reproduced to 1e-8")
+            if (ctype, scope, okey, tag) == ("dairy", "large", "Poor MH Days", "E2"):   # anticipation = 0 must reproduce 4d-estimators
+                saved = pd.read_csv(out_glob(tables_dir, "4d-estimators", "*_overall_estimates.csv")[-1])
+                saved = saved[(saved.design == dname) & (saved.outcome == okey)].set_index("estimator").est
+                for key, name in ((("stored: yearly panel", "TWFE"), "TWFE (static, reference)"),
+                                  (("stored: yearly panel, base year g-1", "CS"), "Callaway-Sant'Anna (benchmark)")):
+                    assert abs(got[key] - saved[name]) < 1e-8, f"{name}: {got[key]} here, {saved[name]} in 4d-estimators"
+                    print(f"  check: {name} {saved[name]:.4f} from 4d-estimators reproduced to 1e-8")
             # ATT(g,t) by cohort and year with base year g-5 (point estimates; D-88 addendum, D-90 iv)
             wide = d.pivot_table(index="fips", columns="year", values="y", aggfunc="first")
             cohorts = sorted(d.cohort.dropna().unique())

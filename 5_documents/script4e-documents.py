@@ -13,7 +13,7 @@ Reads:   the newest result files of every stage-4 script; LATEX_OUT/_BODY_regres
 Writes:  Data/output/latex/ (documents above, slides/<section>__<frame>.tex, slides/assets/), tables/<date>_4e-evidence_*.csv
 Run:     PYTHONHASHSEED=0 python3 5_documents/script4e-documents.py [--only appendix|frames|slides|evidence ...]     (after the other stages)
 Method:  the reported set is REPORT_* in lib/script4_treatment.py (D-32).
-Notes:   some sample figures in frame text are hard-coded and describe the 2026-10-12 run (QA #11).
+Notes:   some sample figures in the text of the slide frames are hard-coded and describe the 2026-10-12 run (QA #11).
 """
 import argparse
 import os
@@ -29,10 +29,10 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))    # the shared modules
 from designs import FSIS_WINDOW
 from estimators import INCLUDE_LPDID                      # False: no LP-DiD tables or columns (D-57)
-from latex_tables import OUT, OUTS, SLIDE_OUT, T4A, latest, panel_date
+from latex_tables import OUT, OUTS, SLIDE_OUT, T4A, latest, panel_date, pnorm
 from main_regressions import design_results
 from packages import figs_dir, keep_previous, maps_dir, out_file, out_glob, tables_dir
-from script4_treatment import REPORT_TREATMENTS
+from script4_treatment import REPORT_CS_ARM, REPORT_OUTCOMES, REPORT_TREATMENTS
 
 warnings.filterwarnings("ignore")
 T4C = "4b-controls"                 # output-name tag of the control diagnostics (script4b)
@@ -56,11 +56,11 @@ PREAMBLE = r"""\documentclass[11pt]{article}
 \vspace{2cm}
 {\large
 \begin{tabular}{rl}
-Panel        & 2026-10-12 (run 2: revised demographic controls) \\
+Panel        & @PANEL@ \\
 Sample       & rural US counties, NCHS codes 3--6, 2000--2023 \\
-Treatments   & T1--T4, plus E2 for the staggered-DiD estimators \\
-Outcomes     & 7 (3 mental health / mortality, 4 crime) \\
-Controls     & step-8 set, revised 2026-10-12 \\
+Treatments   & T1, T3, T4 and E2 (first expansion); T2 in the balance tables only \\
+Outcomes     & 6 (3 mental health / mortality, 3 crime); the violence index in the balance tables only \\
+Controls     & 8 (the step-8 set, last changed 2026-10-12) \\
 Inference    & state-clustered standard errors throughout \\
 \end{tabular}\par}
 \vspace{2cm}
@@ -75,37 +75,44 @@ Inference    & state-clustered standard errors throughout \\
 \section{How to read this appendix}
 
 \textbf{The headline specification is A2} --- two-way fixed effects, county $+$ year,
-with the eight pre-committed step-8 covariates and state-clustered standard errors.
-A1 (pooled) is a benchmark, never a headline: it is identified off between-county
-variation and is far more sensitive to the control set.
+with eight controls (the step-8 set) and state-clustered standard errors. The second
+reported estimator is Callaway--Sant'Anna with the same controls (A6).
 
-\textbf{The step-8 control set was fixed before the results were read.} Choosing a
-specification after seeing which one gives the nicest answer is post-selection
-inference and invalidates the reported $p$-values. Section~\ref{sec:controls}
-states why each excluded covariate is excluded.
+\textbf{When the choices were made.} The control set was fixed on 27 September 2026 for
+its coverage, not for its estimates (D-16). Two of the eight were changed on 12 October
+2026 after team feedback (D-31), when estimates with the first set already existed.
+``Assault, all severities'' was redefined on 24 December 2026, after the results had been
+read (D-97): it now includes intimidation, because Ohio moved arrests from simple assault
+to intimidation in 2011--2012. Section~\ref{sec:controls} gives the reason for each
+excluded covariate.
 
-\textbf{Three diagnostics qualify almost everything here}, and they do not agree
-with each other:
+\textbf{Two diagnostics qualify the results.} Both are for E2, the first expansion of
+large dairies.
 \begin{itemize}
-  \item \textbf{Pre-trends (A5).} Three of the four crime outcomes FAIL. Counties
-        that later gain a large dairy were already on a different crime trajectory.
-  \item \textbf{Estimator (A6).} Six of seven outcomes are significant under TWFE
-        and \emph{none} survives Callaway--Sant'Anna once both sides condition on
-        the same covariates. Under staggered adoption TWFE uses already-treated
-        counties as controls for later-treated ones; those comparisons can carry
-        negative weights.
-  \item \textbf{Identification (A4).} Outcomes with zero treatment switchers inside
-        the FSIS window are suppressed rather than reported as nulls (D-22, D-94).
+  \item \textbf{Pre-trends (A5).} Pre-treatment years that differ at 5\% under fixed
+        effects, and the joint test of all of them: @PRE_TWFE@. Under
+        Callaway--Sant'Anna, years $-8$ to $-2$: @PRE_CS@. A difference before the
+        expansion means that the counties were already on another path.
+  \item \textbf{Estimator (A6).} Significant at 5\% under fixed effects: @SIG_TWFE@.
+        Under Callaway--Sant'Anna, at 5\%: @SIG_CS@; at 10\% only: @SIG10_CS@. With
+        staggered expansion, fixed effects also compare late counties with counties that
+        expanded earlier, and those comparisons can carry negative weights.
 \end{itemize}
-The mental-health outcomes have clean pre-trends but fail the estimator test; the
-crime outcomes fail the pre-trend test. \textbf{No outcome passes both.}
+\textbf{Reported outcomes that are significant at 5\% under both estimators and show no
+pre-treatment difference in any of these tests: @PASS@.}
 
-\textbf{Switcher counts are printed on every row.} Under county fixed effects only
-counties whose treatment changes identify $\beta$. A row with 128 switchers is not
-the same evidence as one with 707, whatever $N$ says.
+The violence index is not a reported outcome (D-97), because the Ohio change raises it. Its
+estimates are @VIOLENCE@.
+
+\textbf{Slaughterhouses (A4).} Deaths of despair is estimated for this model but not
+shown (D-94).
+
+\textbf{Switching counties are printed with every regression.} Under county fixed effects
+only counties whose treatment changes identify $\beta$. For poor mental health days that
+is @SW_T1@ counties for T1 and @SW_T3@ for T3, whatever $N$ says.
 
 \clearpage
-\section{Regression results, models A1--A6}
+\section{Regression results}
 """
 
 MID_BALANCE = r"""
@@ -132,15 +139,46 @@ MID_CONTROLS = r"""
 \section{Control set: what is included and why}\label{sec:controls}
 
 The headline specification uses eight covariates: median household income,
-unemployment, \% 65 and older, \% hispanic, \% below 18, children in poverty,
-\% female, and \% asian. All eight are annually measured at 99.7--99.9\% coverage
+unemployment, \% 65 and older, \% Hispanic, \% below 18, children in poverty,
+\% Asian, American Indian and Pacific Islander (one share), and \% Black. The last two
+replaced \% female and \% Asian on 12 October 2026 (D-31). All eight are annually measured at 99.7--99.9\% coverage
 on the estimating sample, so the sample stays intact and each can be tested for
 pre-trends.
 
 \textbf{Coverage is not the reason the others are excluded.} On the headline sample
-the broader 18-variable set costs only 15\% of rows. Each excluded covariate is
+adding the ten covariates below costs only 15\% of rows. Each excluded covariate is
 excluded for a stated substantive reason, given in the two tables below.
 """
+
+
+def intro_numbers():
+    """The results named in the introduction, read from the result files: {placeholder: text}."""
+    cmp_ = latest(T4A, "*_HEADLINE_twfe_vs_cs.csv").set_index("outcome")
+    grid = design_results("A1_A2_treatment_grid")
+    grid = grid[grid.registry == "A2"].set_index(["treatment_id", "outcome"])
+    joint = latest("4a-cohorts", "*_event_study_leads_joint.csv")
+    joint = joint[(joint.design == "first expansion") & (joint.spec == "baseline")].set_index("outcome").joint_p
+    a5, a6 = design_results("A5_event_study"), design_results("A6_cs_aggregated")
+    a5 = a5[(a5.registry == "A5") & (a5.event_time < -1)]
+    a6 = a6[(a6.arm == REPORT_CS_ARM) & (a6.agg_level == "event_time") & a6.event_time.between(-8, -2)]
+    pre = {o: (a5[a5.outcome == o].p_state < .05) for o in OUTS}
+    pre_cs = {o: a6[a6.outcome == o].apply(lambda r: pnorm(r.att, r.se_state) < .05, axis=1) for o in OUTS}
+    p = {o: grid.loc[("E2", o)].p_state for o in OUTS}
+    p_cs = {o: pnorm(cmp_.loc[o].CS_ATT, cmp_.loc[o].CS_se) for o in OUTS}
+
+    def names(test):
+        return "; ".join(o for o in REPORT_OUTCOMES if test(o)) or "none"
+    v = "Violence index (partial)"
+    return {
+        "PRE_TWFE": "; ".join(f"{o} {pre[o].sum()} of {len(pre[o])} ($p={joint[o]:.3f}$)" for o in REPORT_OUTCOMES),
+        "PRE_CS": "; ".join(f"{o} {pre_cs[o].sum()} of {len(pre_cs[o])}" for o in REPORT_OUTCOMES),
+        "SIG_TWFE": names(lambda o: p[o] < .05), "SIG_CS": names(lambda o: p_cs[o] < .05), "SIG10_CS": names(lambda o: .05 <= p_cs[o] < .10),
+        "PASS": names(lambda o: max(p[o], p_cs[o]) < .05 and not pre[o].any() and not pre_cs[o].any() and joint[o] >= .05),
+        "VIOLENCE": (f"{cmp_.loc[v].TWFE_beta:.2f} ({cmp_.loc[v].TWFE_se:.2f}) under fixed effects and {cmp_.loc[v].CS_ATT:.2f} "
+                     f"({cmp_.loc[v].CS_se:.2f}, $p={p_cs[v]:.3f}$) under Callaway--Sant'Anna; pre-treatment years {pre[v].sum()} of "
+                     f"{len(pre[v])} and {pre_cs[v].sum()} of {len(pre_cs[v])}, joint test $p={joint[v]:.3f}$"),
+        "SW_T1": str(int(grid.loc[("T1", "Poor MH Days")].n_switchers)), "SW_T3": str(int(grid.loc[("T3", "Poor MH Days")].n_switchers)),
+    }
 
 
 def stage_static_fragments(*dests):
@@ -172,8 +210,11 @@ def full_appendix():
 
     def read(k):
         return open(FRAGMENTS[k]).read()
+    intro = PREAMBLE
+    for key, text in {"PANEL": panel_date(), **intro_numbers()}.items():
+        intro = intro.replace(f"@{key}@", text)
     doc = "\n".join([
-        PREAMBLE,
+        intro,
         read("regressions"),
         MID_BALANCE,
         read("balance"),
@@ -183,15 +224,15 @@ def full_appendix():
         r"\end{document}",
     ])
 
-    p = os.path.join(OUT, "FULL_RESULTS_APPENDIX.tex")
+    p = keep_previous(os.path.join(OUT, "FULL_RESULTS_APPENDIX.tex"))
     open(p, "w").write(doc)
     print(f"wrote {p}")
 
+    pdf = keep_previous(os.path.join(OUT, "FULL_RESULTS_APPENDIX.pdf"))
     # two passes so \tableofcontents resolves
     for _ in range(2):
         subprocess.run(["pdflatex", "-interaction=nonstopmode", "-output-directory", OUT, p],
                        capture_output=True, text=True)
-    pdf = os.path.join(OUT, "FULL_RESULTS_APPENDIX.pdf")
     if os.path.exists(pdf):
         print(f"compiled -> {pdf}")
     else:
@@ -420,17 +461,17 @@ Outcome & Unit & Source & Years & Mean & SD \\
 Poor MH Days & Mean days in past 30 & CHR (BRFSS) & 2010--23 & 3.96 & 0.98 \\
 Freq.\ Mental Distress & Per 100{,}000 adults & CHR (BRFSS) & 2016--23 & 13{,}544 & 2{,}793 \\
 Deaths of Despair & Crude deaths per 100{,}000 & CDC WONDER & 2000--20 & 20.36 & 9.79 \\
-Agg.\ Assault & Arrests per 100{,}000 & NIBRS & 2000--21 & 57.05 & 65.78 \\
-Assault, all sev. & Arrests per 100{,}000 & NIBRS & 2000--21 & 267.57 & 242.54 \\
-Violence (partial) & Arrests per 100{,}000 & NIBRS & 2000--21 & 85.59 & 88.64 \\
-NIBRS curated total & Arrests per 100{,}000 & NIBRS & 2000--21 & 309.94 & 271.38 \\
+Agg.\ Assault & Arrests per 100{,}000 & NIBRS & 2000--21 & 56.14 & 65.25 \\
+Assault, all sev. & Arrests per 100{,}000 & NIBRS & 2000--21 & 292.88 & 257.17 \\
+Violence (partial) & Arrests per 100{,}000 & NIBRS & 2000--21 & 85.37 & 88.21 \\
+NIBRS curated total & Arrests per 100{,}000 & NIBRS & 2000--21 & 310.47 & 268.92 \\
 \bottomrule
 \end{tabular}}
 \end{center}
 \vspace{-2pt}
 {\tiny \textbf{Interpretation.} \emph{Poor MH Days} is a mean, not a rate: $\beta=0.08$ means 0.08 additional mentally-unhealthy days per person per 30 days. All others are per-100{,}000 rates: $\beta=5$ means 5 additional per 100{,}000 residents.\\[0.3em]
 \alert{The NIBRS measures are ARRESTS, not offences} --- they reflect policing intensity and clearance as well as underlying crime. Standard published crime rates are offence-based.\\[0.3em]
-\emph{Assault, all severities} is aggravated $+$ simple; 79\% is simple assault, which UCR excludes from its violent-crime definition. \emph{Violence (partial)} is aggravated assault $+$ rape $+$ intimidation --- robbery and homicide are absent, so it is \emph{not} the UCR violent-crime definition. \emph{NIBRS curated total} sums 12 person-directed offence types; property and drug offences are excluded, and simple $+$ aggravated assault is 86\% of it.}"""))
+\emph{Assault, all severities} is aggravated assault $+$ simple assault $+$ intimidation; 72\% is simple assault, which UCR excludes from its violent-crime definition. \emph{Violence (partial)} is aggravated assault $+$ rape $+$ intimidation --- robbery and homicide are absent, so it is \emph{not} the UCR violent-crime definition; robustness only. \emph{NIBRS curated total} sums 12 person-directed offence types; property and drug offences are excluded, and simple $+$ aggravated assault is 86\% of it.}"""))
 
     # =========================================================== 10+. MODELS
     g = design_results("A1_A2_treatment_grid")
@@ -458,21 +499,22 @@ NIBRS curated total & Arrests per 100{,}000 & NIBRS & 2000--21 & 309.94 & 271.38
              r"(T1 253, T3 707), so $N$ alone does not describe the evidence behind a column.")]:
             v = g[g.registry == reg]
             rows = []
-            # A2 (reported) shows the reported treatments; A1 (robustness) shows all five.
+            # A2 (reported) shows the reported treatments and outcomes; A1 (robustness) shows all.
+            outs = REPORT_OUTCOMES if reg == "A2" else OUTS
             shown = ([t for t in ["T1", "T2", "T3", "T4", "E2"] if t in REPORT_TREATMENTS]
                      if reg == "A2" else ["T1", "T2", "T3", "T4", "E2"])
             for tid in shown:
                 cells = [cf(v[(v.treatment_id==tid)&(v.outcome==o)].iloc[0].beta,
                             v[(v.treatment_id==tid)&(v.outcome==o)].iloc[0].se_state,
                             v[(v.treatment_id==tid)&(v.outcome==o)].iloc[0].p_state)
-                         if len(v[(v.treatment_id==tid)&(v.outcome==o)]) else "---" for o in OUTS]
+                         if len(v[(v.treatment_id==tid)&(v.outcome==o)]) else "---" for o in outs]
                 rows.append(f"\\textbf{{{tid}}} & " + " & ".join(cells) + " \\\\")
             sw = [f"{int(v[(v.treatment_id==t)&(v.outcome=='Poor MH Days')].iloc[0].n_switchers):,}"
                   for t in shown]
             rows += ["\\midrule", "Switchers & \\multicolumn{%d}{l}{\\tiny %s \\quad (Poor MH Days)} \\\\"
-                     % (len(OUTS), " \\; ".join(f"{t} {n}" for t, n in zip(shown, sw)))]
-            (F if reg == "A2" else FR).append(frame(title, tbl("l"+"r"*len(OUTS),
-                                      " & " + " & ".join(SHORT[o] for o in OUTS) + " \\\\",
+                     % (len(outs), " \\; ".join(f"{t} {n}" for t, n in zip(shown, sw)))]
+            (F if reg == "A2" else FR).append(frame(title, tbl("l"+"r"*len(outs),
+                                      " & " + " & ".join(SHORT[o] for o in outs) + " \\\\",
                                       rows, note)))
 
     # insert BEFORE the A2 results frame the loop above already appended
@@ -508,7 +550,7 @@ NIBRS curated total & Arrests per 100{,}000 & NIBRS & 2000--21 & 309.94 & 271.38
         a4 = a4[a4.outcome != "Deaths of Despair"]          # estimated, not shown (D-94 addendum)
         ok = a4[a4.identified]
         rows = []
-        for o in list(dict.fromkeys(ok.outcome)):
+        for o in [o for o in dict.fromkeys(ok.outcome) if o in REPORT_OUTCOMES]:
             cells = [cf(ok[(ok.treatment_id==t)&(ok.outcome==o)].iloc[0].beta,
                         ok[(ok.treatment_id==t)&(ok.outcome==o)].iloc[0].se_state,
                         ok[(ok.treatment_id==t)&(ok.outcome==o)].iloc[0].p_state)
@@ -541,7 +583,7 @@ NIBRS curated total & Arrests per 100{,}000 & NIBRS & 2000--21 & 309.94 & 271.38
     a5 = design_results("A5_event_study")
     if a5 is not None:
         rows = []
-        for o in OUTS:
+        for o in REPORT_OUTCOMES:
             pre = a5[(a5.outcome==o)&(a5.event_time<-1)]
             n = int((pre.p_state < 0.05).sum())
             rows.append(f"{SHORT[o]} & {len(pre)} & " +
@@ -569,7 +611,7 @@ NIBRS curated total & Arrests per 100{,}000 & NIBRS & 2000--21 & 309.94 & 271.38
     csag = design_results("A6_cs_aggregated")
     if cmp_ is not None:
         rows = []
-        for _, r in cmp_.iterrows():
+        for _, r in cmp_[cmp_.outcome.isin(REPORT_OUTCOMES)].iterrows():
             rows.append(f"{SHORT[r.outcome]} & "
                         f"{cf(r.TWFE_beta, r.TWFE_se, 0.01 if r.TWFE_sig else 0.5)} & "
                         f"{cf(r.CS_ATT, r.CS_se, 0.01 if r.CS_sig else 0.5)} \\\\")
@@ -624,7 +666,7 @@ NIBRS curated total & Arrests per 100{,}000 & NIBRS & 2000--21 & 309.94 & 271.38
     bal = latest("4b-balance", "*_balance_panel.csv")
     if bal is not None:
         for tid in [t for t in ["T1", "T2", "T3", "T4", "E2"] if t in REPORT_TREATMENTS]:
-            v = bal[bal.treatment_id == tid]
+            v = bal[(bal.treatment_id == tid) & bal.outcome.isin(REPORT_OUTCOMES)]
             if v.empty: continue
             lab = v.treatment.iloc[0]
             rows = [f"{SHORT[r.outcome]} & {int(r.N):,} & {int(r.n_counties):,} & "

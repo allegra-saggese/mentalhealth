@@ -131,7 +131,7 @@ Full definitions are in `.claude/skills/*/SKILL.md`.
 
 | Item | State |
 |------|-------|
-| Stage 0-1 (ingestion, panel) | Current panel `Data/merged/2026-12-24_panel.csv` (D-96: four data errors corrected); the earlier panels stay in `Data/merged/`. **Estimates, tables and figures have not been re-run on it** (see MODEL-RUN-STATE addendum) |
+| Stage 0-1 (ingestion, panel) | Current panel `Data/merged/2026-12-24_panel.csv` (D-96: four data errors corrected); the earlier panels stay in `Data/merged/`. Every later stage has been re-run on it (2026-12-24, D-96 and D-97); the slide decks and the typed text of the appendix are not updated (see MODEL-RUN-STATE addendum) |
 | Stage 4 (design-based estimates) | Reported set fixed 2026-10-15; run state in `docs/plans/2026-10-17_MODEL-RUN-STATE.md` |
 | Refactor 2026-10-22 | Shared modules and `METHODS.md` added; output-equivalent (71 files identical under `PYTHONHASHSEED=0`) |
 | Folder layout 2026-12-24 | Code split into `0_data` to `5_documents`, `lib/`, `docs/`, `archive/`; reported regressions alone in `2_core/` |

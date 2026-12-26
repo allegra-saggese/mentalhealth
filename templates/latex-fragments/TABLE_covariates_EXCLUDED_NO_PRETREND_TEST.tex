@@ -4,10 +4,10 @@
 % Five covariates excluded because their source series is rolling or
 % model-smoothed, so a differential pre-trend cannot be detected REGARDLESS OF
 % THE TRUTH. Row cost is measured on the headline sample (Poor MH Days plus
-% non-missing treatment, 34,199 rows), after the step-8 set is already imposed.
+% non-missing treatment; 35,934 rows with the step-8 set, panel 2026-12-24).
 % See CONTROL-DECISION-REGISTER.md, D-29.
 %
-% Generated 2026-09-29.  Requires: booktabs, adjustbox.
+% Written 2026-09-29, revised 2026-12-26.  Requires: booktabs, adjustbox.
 % =============================================================================
 \begin{table}[htbp]
 \centering
@@ -19,17 +19,17 @@
 \textbf{Variable} & \textbf{Source} & \textbf{Rows lost} & \textbf{Why untestable} \\
 \midrule
 \texttt{some\_college} &
-  ACS 5-year & 2{,}336 &
+  ACS 5-year & 2{,}492 &
   Rolling five-year estimate; each value averages the window, so annual movement
   is mechanical. \\
 \addlinespace
 \texttt{children\_in\_single-} &
-  ACS 5-year & 2{,}336 &
+  ACS 5-year & 2{,}493 &
   Same rolling window. \\
 \texttt{parent\_households} & & & \\
 \addlinespace
 \texttt{\%\_not\_proficient\_} &
-  ACS 5-year & 2{,}336 &
+  ACS 5-year & 2{,}492 &
   Same rolling window. \\
 \texttt{in\_english} & & & \\
 \addlinespace
@@ -51,7 +51,7 @@
 \textit{Note.} A rolling or model-smoothed series cannot exhibit a differential
 pre-trend \emph{regardless of whether one exists}, so including such a variable
 buys an adjustment that cannot be validated. The three ACS measures share one
-window: whichever enters first pays the entire 2{,}336-row cost and the other two
+window: whichever enters first pays the entire cost of 2{,}493 rows and the other two
 then appear free, so they stand or fall as a block.
 
 \textit{Caveat, stated rather than hidden.} \texttt{uninsured\_adults} is the

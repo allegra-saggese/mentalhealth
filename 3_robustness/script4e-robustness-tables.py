@@ -18,13 +18,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))    # the shared modules
 from estimators import INCLUDE_LPDID                      # False: no LP-DiD table (D-57)
-from latex_tables import (DEC, HEAD7, OUTS, T4A, TAB, TLAB, a5_pretrend_table, a6_table, coef, latest, save, se, twfe_table, vif_table,
+from latex_tables import (DEC, OUTS, T4A, TAB, TLAB, a5_pretrend_table, a6_table, coef, head, latest, save, se, twfe_table, vif_table,
                           write_table_documents)
 from main_regressions import design_results
+from script4_treatment import REPORT_OUTCOMES
 
 
 def lp_table(df_, horizons, arm):
-    L = [r"\begin{tabular}{l*{7}{c}}", r"\toprule", HEAD7]
+    L = [r"\begin{tabular}{l*{7}{c}}", r"\toprule", head(OUTS)]
     for h in horizons:
         r = df_[(df_.arm == arm) & (df_.h == h)].set_index("outcome")
         lab = f"$h={h}$" if h < 0 else f"$h=+{h}$" if h > 0 else "$h=0$"
@@ -48,15 +49,15 @@ def main():
     written = [save("tab_A2_all_treatments.tex", twfe_table(grid, "A2", True)), save("tab_A1.tex", twfe_table(grid, "A1", False))]
     for k, pn in [("p1", ["T1", "T2", "T3"]), ("p2", ["T4", "E2"])]:
         written.append(save(f"tab_A1_{k}.tex", twfe_table(grid, "A1", False, pn)))
-    written.append(save("tab_A5_pretrend.tex", a5_pretrend_table(a5)))
+    written.append(save("tab_A5_pretrend.tex", a5_pretrend_table(a5, REPORT_OUTCOMES)))
     written.append(save("tab_A6_both_arms.tex", a6_table(a6, grid, ["unconditional", "covariate-adjusted"])))
     a7 = latest(T4A, "*_A7_lpdid.csv")
     if INCLUDE_LPDID and a7 is not None and len(a7):
         written.append(save("tab_A7_lpdid.tex", lp_table(a7, [-5, -3, -2, 0, 2, 5], "step-8 at t-1")))
-    written.append(save("tab_vif_A1.tex", vif_table(vif, "A1", OUTS, ["T1", "T2", "T3", "T4", "E2"], HEAD7)))
+    written.append(save("tab_vif_A1.tex", vif_table(vif, "A1", OUTS, ["T1", "T2", "T3", "T4", "E2"], head(OUTS))))
     con = latest(T4A, "*_A2_conley_se.csv")
     if con is not None and grid is not None:
-        L = [r"\begin{tabular}{l*{7}{c}}", r"\toprule", HEAD7]
+        L = [r"\begin{tabular}{l*{7}{c}}", r"\toprule", head(OUTS)]
         for t in ["T1", "E2"]:
             g = grid[(grid.registry == "A2") & (grid.treatment_id == t)].set_index("outcome")
             c = con[con.treatment_id == t].set_index("outcome")
